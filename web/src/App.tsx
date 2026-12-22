@@ -27,6 +27,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   traces: ToolTrace[];
+  isError?: boolean;
 }
 
 interface CartItem {
@@ -62,12 +63,37 @@ interface OrderRecord {
 
 const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
+const DIET_LABELS: Record<Diet, string> = {
+  veg: 'Veg',
+  jain: 'Jain',
+  eggetarian: 'Eggetarian',
+  nonveg: 'Non-veg'
+};
 const QUICK_PROMPTS = [
-  'Order something spicy under ₹300 that arrives in 30 minutes',
-  'Suggest a light dinner',
-  'Show my cart',
-  'Something nice'
+  {
+    title: 'Spicy under ₹300',
+    subtitle: 'Arrives in 30 minutes, diet-safe'
+  },
+  {
+    title: 'Suggest a light dinner',
+    subtitle: 'Balanced meal matching my profile'
+  },
+  {
+    title: 'Show my cart',
+    subtitle: 'Review items, ETA, and total'
+  },
+  {
+    title: 'Something nice',
+    subtitle: 'Ask me a quick clarifying question'
+  }
 ];
+
+function formatErrorCopy(raw: string): string {
+  if (/OPENROUTER_API_KEY/i.test(raw)) {
+    return 'Live AI chat is not configured yet. Add OPENROUTER_API_KEY to your .env file and restart the server to chat with Genie.';
+  }
+  return raw;
+}
 
 export default function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('twiggy_token'));
@@ -95,6 +121,7 @@ export default function App() {
   const [highBudgetConfirmed, setHighBudgetConfirmed] = useState(false);
   const [sideError, setSideError] = useState('');
   const [showProfile, setShowProfile] = useState(false);
+  const [showRail, setShowRail] = useState(true);
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
   const [profileAllergens, setProfileAllergens] = useState('');
@@ -158,7 +185,9 @@ export default function App() {
   }, [token]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > 0) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages, streaming]);
 
   const activeOrderId = orders.find(
@@ -213,7 +242,7 @@ export default function App() {
       setUser(data.user);
       syncProfileForm(data.user);
     } catch {
-      setAuthError('Network error.');
+      setAuthError('Network error while signing in.');
     }
   };
 
@@ -264,12 +293,9 @@ export default function App() {
 
       if (!res.ok || !res.body) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        const friendly = formatErrorCopy(errData.error || `Chat request failed (${res.status}).`);
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? { ...m, content: errData.error || `Chat error (${res.status}).` }
-              : m
-          )
+          prev.map((m) => (m.id === assistantId ? { ...m, content: friendly, isError: true } : m))
         );
         return;
       }
@@ -303,9 +329,9 @@ export default function App() {
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
           } else if (eventName === 'error') {
-            const msg = String(payload.message ?? 'Agent error.');
+            const msg = formatErrorCopy(String(payload.message ?? 'Agent error.'));
             setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, content: msg } : m))
+              prev.map((m) => (m.id === assistantId ? { ...m, content: msg, isError: true } : m))
             );
           }
         }
@@ -314,7 +340,9 @@ export default function App() {
     } catch {
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === assistantId ? { ...m, content: 'Failed to stream response from Genie.' } : m
+          m.id === assistantId
+            ? { ...m, content: 'Failed to stream response from Genie.', isError: true }
+            : m
         )
       );
     } finally {
@@ -421,87 +449,147 @@ export default function App() {
     setShowProfile(false);
   };
 
+  const clearConversation = async () => {
+    if (!token) return;
+    await fetch('/api/chat/history', { method: 'DELETE', headers: authHeaders() }).catch(
+      () => undefined
+    );
+    setMessages([]);
+  };
+
   if (!token || !user) {
     return (
-      <div className="auth-shell">
-        <form className="auth-card" onSubmit={submitAuth}>
-          <div className="brand">
-            <span className="brand-dot" />
-            <span>Twiggy Genie</span>
+      <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4">
+        <form
+          onSubmit={submitAuth}
+          className="w-full max-w-md bg-[#0d0d11] border border-zinc-800/90 rounded-2xl p-6 sm:p-8 shadow-2xl"
+        >
+          <div className="flex items-center gap-3 mb-2">
+            <span className="h-3 w-3 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]" />
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-100">Twiggy Genie</h1>
           </div>
-          <p className="muted">Order food safely over MCP with deterministic guardrails.</p>
-          {authError && <div className="error-banner">{authError}</div>}
-          <div className="field">
-            <label>Email</label>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
-          </div>
-          <div className="field">
-            <label>Password</label>
-            <input
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              type="password"
-              required
-            />
-          </div>
-          {authMode === 'signup' && (
-            <>
-              <div className="field">
-                <label>Name</label>
-                <input value={name} onChange={(e) => setName(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>City</label>
-                <select value={city} onChange={(e) => setCity(e.target.value)}>
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Diet</label>
-                <select value={diet} onChange={(e) => setDiet(e.target.value as Diet)}>
-                  <option value="veg">veg</option>
-                  <option value="jain">jain</option>
-                  <option value="eggetarian">eggetarian</option>
-                  <option value="nonveg">nonveg</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Allergens (comma-separated)</label>
-                <input
-                  value={allergensInput}
-                  onChange={(e) => setAllergensInput(e.target.value)}
-                  placeholder="peanut, dairy"
-                />
-              </div>
-              <div className="field">
-                <label>Default Budget (₹)</label>
-                <input
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                  type="number"
-                  min="1"
-                />
-              </div>
-            </>
+          <p className="text-sm text-zinc-400 mb-6">
+            Order food safely over MCP with code-enforced guardrails.
+          </p>
+
+          {authError && (
+            <div className="mb-4 rounded-xl border border-red-500/40 bg-red-950/35 px-3 py-2 text-sm text-red-200">
+              {authError}
+            </div>
           )}
-          <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-              {authMode === 'login' ? 'Log in' : 'Sign up'}
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-zinc-400">Email</label>
+              <input
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                type="email"
+                required
+                className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-zinc-400">Password</label>
+              <input
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                type="password"
+                required
+                className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            {authMode === 'signup' && (
+              <>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-zinc-400">Name</label>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your name"
+                    className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-400">City</label>
+                    <select
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                    >
+                      {CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-400">Diet</label>
+                    <select
+                      value={diet}
+                      onChange={(e) => setDiet(e.target.value as Diet)}
+                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                    >
+                      {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                        <option key={d} value={d}>
+                          {DIET_LABELS[d]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-400">
+                      Allergens (comma-separated)
+                    </label>
+                    <input
+                      value={allergensInput}
+                      onChange={(e) => setAllergensInput(e.target.value)}
+                      placeholder="peanut, dairy"
+                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-400">
+                      Default budget (₹)
+                    </label>
+                    <input
+                      value={budget}
+                      onChange={(e) => setBudget(e.target.value)}
+                      type="number"
+                      min="1"
+                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-col sm:flex-row gap-2">
+            <button
+              type="submit"
+              className="h-11 flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer"
+            >
+              {authMode === 'login' ? 'Log in' : 'Create account'}
             </button>
             <button
               type="button"
-              className="btn"
               onClick={() => setAuthMode((m) => (m === 'login' ? 'signup' : 'login'))}
+              className="h-11 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 font-medium text-sm transition-colors cursor-pointer"
             >
-              {authMode === 'login' ? 'Create account' : 'Back to login'}
+              {authMode === 'login' ? 'Sign up' : 'Back to login'}
             </button>
           </div>
-          <p className="muted" style={{ marginTop: 14 }}>
-            Demo: <span className="mono">demo@twiggy.local</span> / <span className="mono">twiggy123</span>
+
+          <p className="mt-5 text-xs text-zinc-500">
+            Demo account: <span className="font-mono text-zinc-300">demo@twiggy.local</span> /{' '}
+            <span className="font-mono text-zinc-300">twiggy123</span>
           </p>
         </form>
       </div>
@@ -509,287 +597,464 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-dot" />
-          <span>Twiggy Genie</span>
-          <span className="pill mono">/mcp</span>
+    <div className="min-h-screen lg:h-screen flex flex-col bg-[#050507] text-zinc-100">
+      <header className="shrink-0 min-h-14 border-b border-zinc-800/80 bg-[#09090d]/95 backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.6)]" />
+          <span className="font-semibold text-sm sm:text-base tracking-tight whitespace-nowrap">
+            Twiggy Genie
+          </span>
+          <span className="hidden sm:inline-flex items-center rounded-full border border-zinc-800 bg-[#141419] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+            /mcp
+          </span>
         </div>
-        <div className="profile-badges">
-          <span className="pill">{user.city}</span>
-          <span className="pill pill-accent">{user.diet}</span>
-          {user.allergens.length > 0 && (
-            <span className="pill pill-danger">No {user.allergens.join(', ')}</span>
-          )}
-          <button className="btn" onClick={() => setShowProfile((v) => !v)}>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowRail(true);
+              setShowProfile((v) => !v);
+            }}
+            className={`min-h-9 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              showProfile
+                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                : 'border-zinc-800 bg-[#141419] text-zinc-200 hover:border-zinc-700'
+            }`}
+          >
             Profile
           </button>
-          <button className="btn" onClick={() => void logout()}>
+          <button
+            type="button"
+            onClick={() => setShowRail((v) => !v)}
+            className="min-h-9 px-3 rounded-lg border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors cursor-pointer tabular-nums"
+          >
+            Cart ({cart?.itemCount ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="min-h-9 px-3 rounded-lg border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-xs font-medium text-zinc-300 transition-colors cursor-pointer"
+          >
             Log out
           </button>
         </div>
+
+        <div className="w-full flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-800/50 sm:border-t-0 sm:pt-0 sm:w-auto sm:order-none">
+          <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300">
+            {user.city}
+          </span>
+          <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+            {DIET_LABELS[user.diet]}
+          </span>
+          <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300 tabular-nums">
+            Budget ₹{user.budget}
+          </span>
+          {user.allergens.length > 0 && (
+            <span className="inline-flex items-center rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-300">
+              No {user.allergens.join(', ')}
+            </span>
+          )}
+        </div>
       </header>
 
-      <main className="main-grid">
-        <section className="chat-pane">
-          <div className="messages">
-            {messages.length === 0 && (
-              <div className="card">
-                <div className="card-title">Ask Genie to order safely</div>
-                <p className="muted">
-                  Genie calls the same Streamable HTTP <span className="mono">/mcp</span> tools used
-                  by external AI assistants. Every diet, allergen, closed-restaurant, and ₹2,000
-                  rule is enforced in code.
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+          <div className="flex-1 lg:overflow-y-auto px-4 py-6">
+            {messages.length === 0 ? (
+              <div className="max-w-2xl mx-auto min-h-[320px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
+                <div className="h-12 w-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4">
+                  <span className="h-4 w-4 rounded-full bg-emerald-500 shadow-[0_0_16px_rgba(16,185,129,0.75)]" />
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-100">
+                  What would you like to eat?
+                </h2>
+                <p className="mt-2 max-w-md text-sm text-zinc-400">
+                  Genie orders over <span className="font-mono text-emerald-400">/mcp</span> with
+                  strict diet, allergen, closed-restaurant, and ₹2,000 rules enforced in code.
                 </p>
+                <div className="mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+                  {QUICK_PROMPTS.map((item) => (
+                    <button
+                      key={item.title}
+                      type="button"
+                      disabled={streaming}
+                      onClick={() => void sendMessage(item.title)}
+                      className="group rounded-2xl border border-zinc-800/90 bg-[#0d0d11] hover:bg-[#141419] hover:border-emerald-500/40 p-4 transition-colors text-left cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="text-sm font-medium text-zinc-100 group-hover:text-emerald-300 transition-colors">
+                        {item.title}
+                      </div>
+                      <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-3xl mx-auto space-y-6 pb-4">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void clearConversation()}
+                    disabled={streaming}
+                    className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    New chat
+                  </button>
+                </div>
+
+                {messages.map((m) =>
+                  m.role === 'user' ? (
+                    <div key={m.id} className="flex justify-end">
+                      <div className="max-w-[85%] rounded-3xl bg-zinc-800/90 px-4 py-2.5 text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap">
+                        {m.content}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={m.id} className="flex items-start gap-3">
+                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        {m.isError ? (
+                          <div className="rounded-2xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm leading-relaxed text-red-200">
+                            <div className="text-xs font-semibold text-red-300 mb-1">
+                              Assistant unavailable
+                            </div>
+                            {m.content}
+                          </div>
+                        ) : (
+                          <div className="text-sm leading-7 text-zinc-200 whitespace-pre-wrap">
+                            {m.content || (streaming ? 'Thinking...' : '')}
+                          </div>
+                        )}
+
+                        {m.traces.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {m.traces.map((t) => (
+                              <details
+                                key={t.id}
+                                className={`rounded-xl border px-3 py-2 font-mono text-[11px] ${
+                                  t.isError
+                                    ? 'border-red-500/40 bg-red-950/20 text-red-200'
+                                    : 'border-zinc-800 bg-[#0d0d11] text-zinc-400'
+                                }`}
+                              >
+                                <summary className="cursor-pointer flex items-center justify-between gap-2 text-zinc-200">
+                                  <span>
+                                    {t.tool}{' '}
+                                    <span className="text-zinc-500 tabular-nums">
+                                      ({t.durationMs}ms)
+                                    </span>
+                                  </span>
+                                  {t.isError && (
+                                    <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-red-500/20 text-red-300">
+                                      BLOCKED
+                                    </span>
+                                  )}
+                                </summary>
+                                <pre className="mt-2 whitespace-pre-wrap break-words text-zinc-400">
+                                  args: {JSON.stringify(t.args)}
+                                  {'\n'}
+                                  result: {t.resultPreview}
+                                </pre>
+                              </details>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                )}
+                <div ref={endRef} />
               </div>
             )}
-            {messages.map((m) => (
-              <div key={m.id} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
-                <div>{m.content || (streaming && m.role === 'assistant' ? 'Thinking...' : '')}</div>
-                {m.traces.length > 0 && (
-                  <div className="trace-list">
-                    {m.traces.map((t) => (
-                      <details
-                        key={t.id}
-                        className={`trace-item ${t.isError ? 'is-error' : ''}`}
-                      >
-                        <summary>
-                          {t.tool} ({t.durationMs}ms)
-                          {t.isError && <span className="trace-badge-err">[BLOCKED]</span>}
-                        </summary>
-                        <pre className="trace-pre">
-                          args: {JSON.stringify(t.args)}
-                          {'\n'}
-                          result: {t.resultPreview}
-                        </pre>
-                      </details>
+          </div>
+
+          <div className="shrink-0 px-4 pt-2 pb-4 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage(input);
+              }}
+              className="max-w-3xl mx-auto flex items-center gap-2 rounded-3xl border border-zinc-800 bg-[#121217] pl-4 pr-2 py-1.5 shadow-2xl focus-within:border-emerald-500/60 transition-colors"
+            >
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={streaming}
+                placeholder="Ask Genie what to order..."
+                className="min-w-0 flex-1 h-10 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={streaming || !input.trim()}
+                aria-label="Send message"
+                className="h-9 px-4 shrink-0 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                {streaming ? '...' : 'Send'}
+              </button>
+            </form>
+            <p className="mt-2 text-center text-[11px] text-zinc-600">
+              All safety checks execute deterministically in TypeScript before placing orders.
+            </p>
+          </div>
+        </main>
+
+        {showRail && (
+          <aside className="w-full lg:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-[#09090d] lg:overflow-y-auto p-4 space-y-4">
+            {sideError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                {sideError}
+              </div>
+            )}
+
+            {showProfile && (
+              <form
+                onSubmit={saveProfile}
+                className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-zinc-100">Profile & Safety Rules</h3>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs text-zinc-400">City</label>
+                  <select
+                    value={profileCity}
+                    onChange={(e) => setProfileCity(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs text-zinc-400">Diet</label>
+                  <select
+                    value={profileDiet}
+                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  >
+                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DIET_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs text-zinc-400">
+                    Allergens (comma-separated)
+                  </label>
+                  <input
+                    value={profileAllergens}
+                    onChange={(e) => setProfileAllergens(e.target.value)}
+                    placeholder="peanut, egg, dairy"
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={profileBudget}
+                    onChange={(e) => setProfileBudget(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="submit"
+                    className="flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Save changes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowProfile(false)}
+                    className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-zinc-100">Live Cart</h3>
+                <span className="text-xs text-zinc-500 tabular-nums">
+                  {cart?.itemCount ?? 0} items
+                </span>
+              </div>
+
+              {!cart || cart.items.length === 0 ? (
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Your cart is empty. Ask Genie to search restaurants and add safe dishes.
+                </p>
+              ) : (
+                <div>
+                  <div className="text-xs text-zinc-400 mb-2">
+                    {cart.restaurantName} · ETA ~{cart.etaMinutes} min
+                  </div>
+                  <div className="divide-y divide-zinc-800/80">
+                    {cart.items.map((item) => (
+                      <div key={item.dishId} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm text-zinc-100 truncate">{item.dishName}</div>
+                          <div className="text-xs text-zinc-500 tabular-nums">
+                            ₹{item.unitPrice} each
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}
+                            className="h-7 w-7 rounded-lg border border-zinc-800 bg-[#141419] hover:border-emerald-500/50 text-zinc-200 cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="w-5 text-center text-xs tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}
+                            className="h-7 w-7 rounded-lg border border-zinc-800 bg-[#141419] hover:border-emerald-500/50 text-zinc-200 cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
-                )}
-              </div>
-            ))}
-            <div ref={endRef} />
-          </div>
 
-          <div className="quick-chips">
-            {QUICK_PROMPTS.map((prompt) => (
-              <button
-                key={prompt}
-                className="chip"
-                disabled={streaming}
-                onClick={() => void sendMessage(prompt)}
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendMessage(input);
-            }}
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={streaming}
-              placeholder="e.g. Spicy veg dinner under ₹300 in 30 mins"
-            />
-            <button type="submit" className="btn btn-primary" disabled={streaming || !input.trim()}>
-              {streaming ? 'Streaming...' : 'Send'}
-            </button>
-          </form>
-        </section>
-
-        <aside className="side-rail">
-          {sideError && <div className="error-banner">{sideError}</div>}
-
-          {showProfile && (
-            <form className="card" onSubmit={saveProfile}>
-              <div className="card-title">
-                <span>Profile & Safety Rules</span>
-              </div>
-              <div className="field">
-                <label>City</label>
-                <select value={profileCity} onChange={(e) => setProfileCity(e.target.value)}>
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Diet</label>
-                <select value={profileDiet} onChange={(e) => setProfileDiet(e.target.value as Diet)}>
-                  <option value="veg">veg</option>
-                  <option value="jain">jain</option>
-                  <option value="eggetarian">eggetarian</option>
-                  <option value="nonveg">nonveg</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Allergens</label>
-                <input
-                  value={profileAllergens}
-                  onChange={(e) => setProfileAllergens(e.target.value)}
-                  placeholder="peanut, egg"
-                />
-              </div>
-              <div className="field">
-                <label>Budget (₹)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={profileBudget}
-                  onChange={(e) => setProfileBudget(e.target.value)}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button type="submit" className="btn btn-primary">
-                  Save
-                </button>
-                <button type="button" className="btn" onClick={() => setShowProfile(false)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="card">
-            <div className="card-title">
-              <span>Live Cart</span>
-              <span className="muted">{cart?.itemCount ?? 0} items</span>
-            </div>
-            {!cart || cart.items.length === 0 ? (
-              <p className="muted">Cart is empty.</p>
-            ) : (
-              <>
-                <div className="muted" style={{ marginBottom: 6 }}>
-                  {cart.restaurantName} · ETA ~{cart.etaMinutes} min
-                </div>
-                {cart.items.map((item) => (
-                  <div className="cart-row" key={item.dishId}>
-                    <div>
-                      <div>{item.dishName}</div>
-                      <div className="muted">₹{item.unitPrice} each</div>
+                  <div className="mt-3 space-y-1.5 border-t border-zinc-800 pt-3 text-xs">
+                    <div className="flex justify-between text-zinc-400">
+                      <span>Subtotal</span>
+                      <span className="tabular-nums">₹{cart.subtotal}</span>
                     </div>
-                    <div className="qty-controls">
-                      <button onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}>
-                        -
-                      </button>
-                      <span>{item.quantity}</span>
-                      <button onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}>
-                        +
-                      </button>
+                    <div className="flex justify-between text-zinc-400">
+                      <span>Delivery</span>
+                      <span className="tabular-nums">₹{cart.deliveryFee}</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-semibold text-emerald-400 pt-1">
+                      <span>Total</span>
+                      <span className="tabular-nums">₹{cart.total}</span>
                     </div>
                   </div>
-                ))}
-                <div className="summary-row">
-                  <span className="muted">Subtotal</span>
-                  <span>₹{cart.subtotal}</span>
-                </div>
-                <div className="summary-row">
-                  <span className="muted">Delivery</span>
-                  <span>₹{cart.deliveryFee}</span>
-                </div>
-                <div className="summary-row summary-total">
-                  <span>Total</span>
-                  <span>₹{cart.total}</span>
-                </div>
 
-                {cart.requiresHighBudgetConfirm && (
-                  <div className="warn-banner">
-                    Order exceeds ₹2,000. Explicit double confirmation is required in code.
-                  </div>
-                )}
-
-                {!preview ? (
-                  <button
-                    className="btn btn-primary"
-                    style={{ width: '100%', marginTop: 12 }}
-                    onClick={() => void requestPreview()}
-                  >
-                    Preview Order
-                  </button>
-                ) : (
-                  <div style={{ marginTop: 12 }}>
-                    <div className="muted mono" style={{ fontSize: 11 }}>
-                      confirmation_id: {preview.confirmationId}
+                  {cart.requiresHighBudgetConfirm && (
+                    <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-2.5 text-xs text-amber-200">
+                      Order exceeds ₹2,000. Explicit double confirmation is required.
                     </div>
-                    {preview.requiresHighBudgetConfirm && (
-                      <label style={{ display: 'flex', gap: 6, marginTop: 8, fontSize: 12 }}>
-                        <input
-                          type="checkbox"
-                          checked={highBudgetConfirmed}
-                          onChange={(e) => setHighBudgetConfirmed(e.target.checked)}
-                        />
-                        I confirm placing an order over ₹2,000
-                      </label>
-                    )}
+                  )}
+
+                  {!preview ? (
                     <button
-                      className="btn btn-primary"
-                      style={{ width: '100%', marginTop: 8 }}
-                      disabled={preview.requiresHighBudgetConfirm && !highBudgetConfirmed}
-                      onClick={() => void confirmPlaceOrder()}
+                      type="button"
+                      onClick={() => void requestPreview()}
+                      className="mt-3 w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
                     >
-                      Confirm & Place Order (₹{preview.total})
+                      Preview order
                     </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="card">
-            <div className="card-title">
-              <span>Orders</span>
-              <span className="muted">{orders.length}</span>
-            </div>
-            {orders.length === 0 ? (
-              <p className="muted">No orders yet.</p>
-            ) : (
-              orders.map((order) => {
-                const idx = LIFECYCLE.indexOf(order.status);
-                const cancelled = order.status === 'CANCELLED';
-                const canCancel = !cancelled && idx >= 0 && idx < 3;
-                return (
-                  <div key={order.id} className="order-card">
-                    <div className="summary-row">
-                      <strong>{order.restaurantName}</strong>
-                      <span>₹{order.total}</span>
-                    </div>
-                    <div className="muted mono" style={{ fontSize: 11 }}>
-                      {order.id} · {order.status}
-                    </div>
-                    <div className="lifecycle">
-                      {LIFECYCLE.map((step, i) => (
-                        <div
-                          key={step}
-                          className={`step-dot ${cancelled ? 'cancelled' : i <= idx ? 'active' : ''}`}
-                          title={step}
-                        />
-                      ))}
-                    </div>
-                    {canCancel && (
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      <div className="rounded-lg border border-zinc-800 bg-[#050507] px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
+                        confirmation_id: {preview.confirmationId}
+                      </div>
+                      {preview.requiresHighBudgetConfirm && (
+                        <label className="flex items-start gap-2 text-xs text-zinc-300">
+                          <input
+                            type="checkbox"
+                            checked={highBudgetConfirmed}
+                            onChange={(e) => setHighBudgetConfirmed(e.target.checked)}
+                            className="mt-0.5 accent-emerald-500"
+                          />
+                          I confirm placing an order over ₹2,000
+                        </label>
+                      )}
                       <button
-                        className="btn btn-danger"
-                        style={{ padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => void cancelOrderById(order.id)}
+                        type="button"
+                        disabled={preview.requiresHighBudgetConfirm && !highBudgetConfirmed}
+                        onClick={() => void confirmPlaceOrder()}
+                        className="w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
                       >
-                        Cancel
+                        Confirm & place order (₹{preview.total})
                       </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </aside>
-      </main>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
+                <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
+              </div>
+
+              {orders.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No orders yet. Placed orders stream live status updates here.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {orders.map((order) => {
+                    const idx = LIFECYCLE.indexOf(order.status);
+                    const cancelled = order.status === 'CANCELLED';
+                    const canCancel = !cancelled && idx >= 0 && idx < 3;
+                    return (
+                      <div
+                        key={order.id}
+                        className="rounded-xl border border-zinc-800 bg-[#050507] p-3"
+                      >
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="font-medium text-zinc-100 truncate">
+                            {order.restaurantName}
+                          </span>
+                          <span className="tabular-nums text-zinc-200">₹{order.total}</span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                          {order.id} · {order.status}
+                        </div>
+                        <div className="mt-2.5 flex gap-1">
+                          {LIFECYCLE.map((step, i) => (
+                            <div
+                              key={step}
+                              title={step}
+                              className={`h-1.5 flex-1 rounded-full ${
+                                cancelled
+                                  ? 'bg-red-500/70'
+                                  : i <= idx
+                                    ? 'bg-emerald-500'
+                                    : 'bg-zinc-800'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        {canCancel && (
+                          <button
+                            type="button"
+                            onClick={() => void cancelOrderById(order.id)}
+                            className="mt-2.5 px-3 py-1 rounded-lg border border-red-500/40 bg-red-950/20 hover:bg-red-950/40 text-xs text-red-300 cursor-pointer"
+                          >
+                            Cancel order
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
