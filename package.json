@@ -1,9 +1,9 @@
 {
-  "name": "twiggy",
+  "name": "twiggy-genie",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Twiggy — Food delivery commerce API, Streamable HTTP MCP server, and Genie web agent",
+  "description": "Twiggy Genie — Food delivery commerce API, Streamable HTTP MCP server, and Genie web agent",
   "scripts": {
     "seed": "tsx src/db/seed.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
