@@ -125,6 +125,20 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     assert.equal(menu404.status, 404);
     assert.equal(menu404.data.code, 'RESTAURANT_NOT_FOUND');
 
+    const badParam = await request<{ code: string }>('GET', '/api/restaurants/%E0%A4%A/menu', {
+      token
+    });
+    assert.equal(badParam.status, 400);
+    assert.equal(badParam.data.code, 'INVALID_PATH_PARAM');
+
+    const jainOnly = await request<{ restaurants: Array<{ id: string }> }>(
+      'GET',
+      '/api/restaurants?city=Pune&jainOnly=true&limit=50',
+      { token }
+    );
+    assert.equal(jainOnly.status, 200);
+    assert.ok(jainOnly.data.restaurants.length > 0);
+
     const menuR041 = await request<{
       restaurant: { injectionRedacted: boolean; description: string };
       dishes: Array<{ spiceLevel: number }>;

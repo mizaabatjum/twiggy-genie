@@ -22,6 +22,14 @@ function parseOptionalNumber(raw: string | null): number | undefined {
   return Number.isFinite(num) ? num : undefined;
 }
 
+function decodePathParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new GuardrailError(400, 'INVALID_PATH_PARAM', 'Malformed URL path parameter');
+  }
+}
+
 function getAuthenticatedUserForStream(
   db: DatabaseSync,
   req: IncomingMessage,
@@ -78,7 +86,7 @@ export async function handleCommerceRequest(
     const menuMatch = /^\/api\/restaurants\/([^/]+)\/menu$/.exec(pathname);
     if (method === 'GET' && menuMatch) {
       const { user } = requireUser(db, req.headers.authorization);
-      const restaurantId = decodeURIComponent(menuMatch[1]);
+      const restaurantId = decodePathParam(menuMatch[1]);
       const menu = getMenu(db, user, restaurantId, {
         vegOnly: url.searchParams.get('vegOnly') === 'true',
         jainOnly: url.searchParams.get('jainOnly') === 'true',
@@ -148,7 +156,7 @@ export async function handleCommerceRequest(
     const streamMatch = /^\/api\/orders\/([^/]+)\/stream$/.exec(pathname);
     if (method === 'GET' && streamMatch) {
       const user = getAuthenticatedUserForStream(db, req, url);
-      const orderId = decodeURIComponent(streamMatch[1]);
+      const orderId = decodePathParam(streamMatch[1]);
       // Verify order exists and belongs to the authenticated user before starting SSE.
       const initial = trackOrder(db, user, orderId);
 
@@ -159,7 +167,9 @@ export async function handleCommerceRequest(
       });
 
       const writeSnapshot = (order: typeof initial) => {
-        res.write(`data: ${JSON.stringify(order)}\n\n`);
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(order)}\n\n`);
+        }
       };
 
       writeSnapshot(initial);
@@ -171,16 +181,20 @@ export async function handleCommerceRequest(
       const rawPoll = Number(process.env.ORDER_SSE_POLL_MS ?? 2000);
       const pollMs = Number.isFinite(rawPoll) && rawPoll >= 100 ? rawPoll : 2000;
       const timer = setInterval(() => {
+        if (res.writableEnded) {
+          clearInterval(timer);
+          return;
+        }
         try {
           const current = trackOrder(db, user, orderId);
           writeSnapshot(current);
           if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
             clearInterval(timer);
-            res.end();
+            if (!res.writableEnded) res.end();
           }
         } catch {
           clearInterval(timer);
-          res.end();
+          if (!res.writableEnded) res.end();
         }
       }, pollMs);
 
@@ -193,7 +207,7 @@ export async function handleCommerceRequest(
     const cancelMatch = /^\/api\/orders\/([^/]+)\/cancel$/.exec(pathname);
     if (method === 'POST' && cancelMatch) {
       const { user } = requireUser(db, req.headers.authorization);
-      const orderId = decodeURIComponent(cancelMatch[1]);
+      const orderId = decodePathParam(cancelMatch[1]);
       sendJson(res, 200, cancelOrder(db, user, orderId));
       return true;
     }
@@ -201,7 +215,7 @@ export async function handleCommerceRequest(
     const orderMatch = /^\/api\/orders\/([^/]+)$/.exec(pathname);
     if (method === 'GET' && orderMatch) {
       const { user } = requireUser(db, req.headers.authorization);
-      const orderId = decodeURIComponent(orderMatch[1]);
+      const orderId = decodePathParam(orderMatch[1]);
       sendJson(res, 200, trackOrder(db, user, orderId));
       return true;
     }

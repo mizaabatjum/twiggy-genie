@@ -159,12 +159,20 @@ export function searchRestaurants(
 
   const prepRows = db
     .prepare(
-      'SELECT restaurant_id, AVG(prep_minutes) AS avg_prep, MIN(price) AS min_price FROM dishes GROUP BY restaurant_id'
+      `SELECT restaurant_id,
+              AVG(prep_minutes) AS avg_prep,
+              MIN(price) AS min_price,
+              MAX(CASE WHEN veg_type = 'veg' THEN 1 ELSE 0 END) AS has_veg,
+              MAX(CASE WHEN jain_friendly = 1 AND veg_type = 'veg' THEN 1 ELSE 0 END) AS has_jain
+       FROM dishes
+       GROUP BY restaurant_id`
     )
     .all() as unknown as Array<{
     restaurant_id: string;
     avg_prep: number;
     min_price: number;
+    has_veg: number;
+    has_jain: number;
   }>;
   const prepMap = new Map(prepRows.map((p) => [p.restaurant_id, p]));
 
@@ -190,22 +198,10 @@ export function searchRestaurants(
         if (!dishHit) continue;
       }
     }
-    if (filters.vegOnly) {
-      const hasVeg = db
-        .prepare("SELECT 1 FROM dishes WHERE restaurant_id = ? AND veg_type = 'veg' LIMIT 1")
-        .get(r.id);
-      if (!hasVeg) continue;
-    }
-    if (filters.jainOnly) {
-      const hasJain = db
-        .prepare(
-          "SELECT 1 FROM dishes WHERE restaurant_id = ? AND jain_friendly = 1 AND veg_type = 'veg' LIMIT 1"
-        )
-        .get(r.id);
-      if (!hasJain) continue;
-    }
-
     const stats = prepMap.get(r.id);
+    if (filters.vegOnly && stats?.has_veg !== 1) continue;
+    if (filters.jainOnly && stats?.has_jain !== 1) continue;
+
     const avgPrep = Math.round(stats?.avg_prep ?? 18);
     const distanceKm = computeDistanceKm(user.lat, user.lng, r.lat, r.lng);
     const etaMinutes = computeEtaMinutes(avgPrep, distanceKm);
