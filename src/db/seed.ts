@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { getDb } from './database.js';
+import { hashPassword } from '../auth/service.js';
 import { CITY_CENTERS } from '../types.js';
 
 interface RawRestaurant {
@@ -31,12 +31,6 @@ interface RawDish {
   price: number;
   prep_minutes: number;
   rating: number;
-}
-
-export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
-  return `${salt}:${derived}`;
 }
 
 export function seedDatabase(db: DatabaseSync, dataDir?: string): { restaurants: number; dishes: number } {

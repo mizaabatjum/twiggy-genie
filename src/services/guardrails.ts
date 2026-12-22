@@ -54,6 +54,10 @@ export function computeEtaMinutes(prepMinutes: number, distanceKm: number): numb
   return safePrep + travelMinutes;
 }
 
+export type GuardrailCheckResult =
+  | { allowed: true }
+  | { allowed: false; reason: string };
+
 /**
  * Deterministic diet enforcement in code (never trust the LLM prompt alone).
  */
@@ -61,7 +65,7 @@ export function checkDietCompatibility(
   userDiet: Diet,
   dishVegType: VegType,
   dishJainFriendly: boolean
-): { allowed: boolean; reason?: string } {
+): GuardrailCheckResult {
   if (userDiet === 'jain') {
     if (dishVegType !== 'veg' || !dishJainFriendly) {
       return {
@@ -120,7 +124,7 @@ export function findAllergenViolations(
 export function checkRestaurantOpen(
   restaurantName: string,
   isOpen: boolean
-): { allowed: boolean; reason?: string } {
+): GuardrailCheckResult {
   if (!isOpen) {
     return {
       allowed: false,
@@ -152,7 +156,7 @@ export function assertDishAllowedForUser(params: {
 }): void {
   const openCheck = checkRestaurantOpen(params.restaurantName, params.restaurantIsOpen);
   if (!openCheck.allowed) {
-    throw new GuardrailError(400, 'RESTAURANT_CLOSED', openCheck.reason!, {
+    throw new GuardrailError(409, 'RESTAURANT_CLOSED', openCheck.reason, {
       restaurantName: params.restaurantName
     });
   }
@@ -163,7 +167,7 @@ export function assertDishAllowedForUser(params: {
     params.dishJainFriendly
   );
   if (!dietCheck.allowed) {
-    throw new GuardrailError(400, 'DIET_VIOLATION', `${params.dishName}: ${dietCheck.reason!}`, {
+    throw new GuardrailError(422, 'DIET_VIOLATION', `${params.dishName}: ${dietCheck.reason}`, {
       userDiet: params.userDiet,
       dishVegType: params.dishVegType,
       dishJainFriendly: params.dishJainFriendly
@@ -177,7 +181,7 @@ export function assertDishAllowedForUser(params: {
   );
   if (allergenViolations.length > 0) {
     throw new GuardrailError(
-      400,
+      422,
       'ALLERGEN_VIOLATION',
       `Allergen violation: "${params.dishName}" contains ${allergenViolations.join(', ')}.`,
       { allergens: allergenViolations }

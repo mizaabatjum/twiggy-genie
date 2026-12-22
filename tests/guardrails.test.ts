@@ -70,7 +70,8 @@ describe('ISSUE-003 Guardrails unit tests', () => {
           dishJainFriendly: false,
           dishAllergens: []
         }),
-      (err: unknown) => err instanceof GuardrailError && err.code === 'RESTAURANT_CLOSED'
+      (err: unknown) =>
+        err instanceof GuardrailError && err.code === 'RESTAURANT_CLOSED' && err.status === 409
     );
 
     assert.throws(
@@ -85,7 +86,8 @@ describe('ISSUE-003 Guardrails unit tests', () => {
           dishJainFriendly: false,
           dishAllergens: []
         }),
-      (err: unknown) => err instanceof GuardrailError && err.code === 'DIET_VIOLATION'
+      (err: unknown) =>
+        err instanceof GuardrailError && err.code === 'DIET_VIOLATION' && err.status === 422
     );
 
     assert.throws(
@@ -100,7 +102,8 @@ describe('ISSUE-003 Guardrails unit tests', () => {
           dishJainFriendly: false,
           dishAllergens: []
         }),
-      (err: unknown) => err instanceof GuardrailError && err.code === 'ALLERGEN_VIOLATION'
+      (err: unknown) =>
+        err instanceof GuardrailError && err.code === 'ALLERGEN_VIOLATION' && err.status === 422
     );
   });
 
