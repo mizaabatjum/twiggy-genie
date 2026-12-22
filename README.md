@@ -52,7 +52,7 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 
 ## Verification & Scripts
 * `npm run typecheck` — strict TypeScript checks for both backend (`tsconfig.json`) and frontend (`web/tsconfig.json`).
-* `npm test` — runs `30/30` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, and bonus-feature tests (`node:test`).
+* `npm test` — runs `31/31` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, and bonus-feature tests (`node:test`).
 * `npm run build` — compiles backend (`dist/`) and Tailwind React frontend (`web/dist/`).
 * `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (requires `GEMINI_API_KEY` in `.env`).
 
