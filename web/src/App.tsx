@@ -1021,10 +1021,15 @@ export default function App() {
           <form
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-modal-title"
             className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-zinc-100">Profile & Safety Rules</h3>
+              <h3 id="profile-modal-title" className="text-base font-semibold text-zinc-100">
+                Profile & Safety Rules
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowProfile(false)}
