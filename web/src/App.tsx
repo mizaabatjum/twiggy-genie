@@ -464,9 +464,11 @@ export default function App() {
           onSubmit={submitAuth}
           className="w-full max-w-md bg-[#0d0d11] border border-zinc-800/90 rounded-2xl p-6 sm:p-8 shadow-2xl"
         >
-          <div className="flex items-center gap-3 mb-2">
-            <span className="h-3 w-3 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]" />
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-100">Twiggy Genie</h1>
+          <div className="mb-2">
+            <h1 className="text-2xl font-extrabold tracking-tighter">
+              <span className="text-zinc-100">twiggy</span>
+              <span className="text-emerald-400 ml-1">genie</span>
+            </h1>
           </div>
           <p className="text-sm text-zinc-400 mb-6">
             Order food safely over MCP with code-enforced guardrails.
@@ -598,28 +600,23 @@ export default function App() {
 
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-[#050507] text-zinc-100">
-      <header className="shrink-0 min-h-14 border-b border-zinc-800/80 bg-[#09090d]/95 backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.6)]" />
-          <span className="font-semibold text-sm sm:text-base tracking-tight whitespace-nowrap">
-            Twiggy Genie
-          </span>
-          <span className="hidden sm:inline-flex items-center rounded-full border border-zinc-800 bg-[#141419] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-            /mcp
-          </span>
-        </div>
+      <header className="shrink-0 h-14 border-b border-zinc-800/70 bg-[#050507]/95 backdrop-blur px-4 sm:px-5 flex items-center justify-between gap-3">
+        <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
+          <span className="text-zinc-100">twiggy</span>
+          <span className="text-emerald-400 ml-1">genie</span>
+        </span>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               setShowRail(true);
               setShowProfile((v) => !v);
             }}
-            className={`min-h-9 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+            className={`h-9 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
               showProfile
-                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                : 'border-zinc-800 bg-[#141419] text-zinc-200 hover:border-zinc-700'
+                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                : 'text-zinc-300 hover:bg-zinc-900 border border-transparent'
             }`}
           >
             Profile
@@ -627,34 +624,17 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowRail((v) => !v)}
-            className="min-h-9 px-3 rounded-lg border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors cursor-pointer tabular-nums"
+            className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-300 hover:bg-zinc-900 border border-transparent transition-colors cursor-pointer tabular-nums"
           >
             Cart ({cart?.itemCount ?? 0})
           </button>
           <button
             type="button"
             onClick={() => void logout()}
-            className="min-h-9 px-3 rounded-lg border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-xs font-medium text-zinc-300 transition-colors cursor-pointer"
+            className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 border border-transparent transition-colors cursor-pointer"
           >
             Log out
           </button>
-        </div>
-
-        <div className="w-full flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-800/50 sm:border-t-0 sm:pt-0 sm:w-auto sm:order-none">
-          <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300">
-            {user.city}
-          </span>
-          <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-            {DIET_LABELS[user.diet]}
-          </span>
-          <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300 tabular-nums">
-            Budget ₹{user.budget}
-          </span>
-          {user.allergens.length > 0 && (
-            <span className="inline-flex items-center rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-300">
-              No {user.allergens.join(', ')}
-            </span>
-          )}
         </div>
       </header>
 
@@ -663,9 +643,6 @@ export default function App() {
           <div className="flex-1 lg:overflow-y-auto px-4 py-6">
             {messages.length === 0 ? (
               <div className="max-w-2xl mx-auto min-h-[320px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
-                <div className="h-12 w-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4">
-                  <span className="h-4 w-4 rounded-full bg-emerald-500 shadow-[0_0_16px_rgba(16,185,129,0.75)]" />
-                </div>
                 <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-100">
                   What would you like to eat?
                 </h2>
@@ -712,8 +689,8 @@ export default function App() {
                     </div>
                   ) : (
                     <div key={m.id} className="flex items-start gap-3">
-                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center">
-                        <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
+                        G
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">
                         {m.isError ? (
@@ -808,6 +785,23 @@ export default function App() {
                 {sideError}
               </div>
             )}
+
+            <div className="flex flex-wrap items-center gap-1.5 px-1">
+              <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300">
+                {user.city}
+              </span>
+              <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                {DIET_LABELS[user.diet]}
+              </span>
+              <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300 tabular-nums">
+                ₹{user.budget}
+              </span>
+              {user.allergens.length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-300">
+                  No {user.allergens.join(', ')}
+                </span>
+              )}
+            </div>
 
             {showProfile && (
               <form
