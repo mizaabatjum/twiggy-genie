@@ -120,9 +120,33 @@ export function initSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS group_orders (
+      id TEXT PRIMARY KEY,
+      invite_code TEXT UNIQUE NOT NULL,
+      host_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
+      restaurant_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS group_order_items (
+      group_order_id TEXT NOT NULL REFERENCES group_orders(id) ON DELETE CASCADE,
+      participant_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      participant_name TEXT NOT NULL,
+      dish_id TEXT NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
+      dish_name TEXT NOT NULL,
+      quantity INTEGER NOT NULL CHECK (quantity > 0),
+      unit_price REAL NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (group_order_id, participant_user_id, dish_id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
     CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants(city);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
     CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_history(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_group_orders_invite ON group_orders(invite_code);
   `);
 }

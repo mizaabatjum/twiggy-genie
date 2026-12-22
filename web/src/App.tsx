@@ -61,6 +61,40 @@ interface OrderRecord {
   createdAt: string;
 }
 
+interface SuggestionContextView {
+  mealWindow: { window: string; label: string; suggestion: string };
+  weather: { city: string; temperatureC: number; condition: string; suggestion: string } | null;
+}
+
+interface GroupOrderView {
+  id: string;
+  inviteCode: string;
+  hostUserId: string;
+  restaurantId: string;
+  restaurantName: string;
+  status: 'OPEN' | 'CLOSED';
+  items: Array<{
+    participantName: string;
+    dishId: string;
+    dishName: string;
+    quantity: number;
+    lineTotal: number;
+  }>;
+  itemCount: number;
+  total: number;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const DIET_LABELS: Record<Diet, string> = {
@@ -75,8 +109,8 @@ const QUICK_PROMPTS = [
     subtitle: 'Arrives in 30 minutes, diet-safe'
   },
   {
-    title: 'Suggest a light dinner',
-    subtitle: 'Balanced meal matching my profile'
+    title: 'Thoda spicy veg dinner bhejo',
+    subtitle: 'Hinglish order matching my profile'
   },
   {
     title: 'Show my cart',
@@ -126,7 +160,20 @@ export default function App() {
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
   const [profileAllergens, setProfileAllergens] = useState('');
   const [profileBudget, setProfileBudget] = useState('500');
+  const [contextCue, setContextCue] = useState<SuggestionContextView | null>(null);
+  const [groupOrders, setGroupOrders] = useState<GroupOrderView[]>([]);
+  const [joinCode, setJoinCode] = useState('');
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const speechWin = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionInstance;
+    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+  };
+  const supportsVoiceInput = Boolean(speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition);
+  const supportsVoiceOutput = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const authHeaders = (t = token): Record<string, string> =>
     t
@@ -142,9 +189,10 @@ export default function App() {
 
   const refreshCartAndOrders = async (t = token) => {
     if (!t) return;
-    const [cRes, oRes] = await Promise.all([
+    const [cRes, oRes, gRes] = await Promise.all([
       fetch('/api/cart', { headers: authHeaders(t) }),
-      fetch('/api/orders', { headers: authHeaders(t) })
+      fetch('/api/orders', { headers: authHeaders(t) }),
+      fetch('/api/group-orders', { headers: authHeaders(t) })
     ]);
     let hasActivity = false;
     if (cRes.ok) {
@@ -158,16 +206,24 @@ export default function App() {
       setOrders(nextOrders);
       if (nextOrders.length > 0) hasActivity = true;
     }
+    if (gRes.ok) {
+      const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
+      const nextGroups = gData.groupOrders ?? [];
+      setGroupOrders(nextGroups);
+      if (nextGroups.length > 0) hasActivity = true;
+    }
     if (hasActivity) setShowRail(true);
   };
 
   const loadWorkspace = async (t: string) => {
     try {
-      const [pRes, cRes, oRes, hRes] = await Promise.all([
+      const [pRes, cRes, oRes, hRes, ctxRes, gRes] = await Promise.all([
         fetch('/api/profile', { headers: authHeaders(t) }),
         fetch('/api/cart', { headers: authHeaders(t) }),
         fetch('/api/orders', { headers: authHeaders(t) }),
-        fetch('/api/chat/history', { headers: authHeaders(t) })
+        fetch('/api/chat/history', { headers: authHeaders(t) }),
+        fetch('/api/suggestions/context', { headers: authHeaders(t) }),
+        fetch('/api/group-orders', { headers: authHeaders(t) })
       ]);
       if (!pRes.ok) {
         localStorage.removeItem('twiggy_token');
@@ -185,7 +241,22 @@ export default function App() {
       setOrders(nextOrders);
       const hData = (await hRes.json()) as { messages?: ChatMessage[] };
       setMessages(hData.messages ?? []);
-      setShowRail(nextCart.itemCount > 0 || nextOrders.length > 0);
+      if (ctxRes.ok) {
+        setContextCue((await ctxRes.json()) as SuggestionContextView);
+      }
+      let nextGroups: GroupOrderView[] = [];
+      if (gRes.ok) {
+        const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
+        nextGroups = gData.groupOrders ?? [];
+        setGroupOrders(nextGroups);
+      }
+      const urlGroup = new URLSearchParams(window.location.search).get('group');
+      if (urlGroup) {
+        setJoinCode(urlGroup);
+        setShowRail(true);
+      } else {
+        setShowRail(nextCart.itemCount > 0 || nextOrders.length > 0 || nextGroups.length > 0);
+      }
     } catch {
       setSideError('Failed to reach backend server.');
     }
@@ -479,6 +550,80 @@ export default function App() {
     setMessages([]);
   };
 
+  const toggleVoiceInput = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = speechWin.SpeechRecognition ?? speechWin.webkitSpeechRecognition;
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript ?? '';
+      if (transcript.trim()) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const speakText = (text: string) => {
+    if (!supportsVoiceOutput) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-IN';
+    window.speechSynthesis.speak(utter);
+  };
+
+  const startGroupOrder = async () => {
+    if (!cart?.restaurantId) {
+      setSideError('Add at least one dish to start a group order from that restaurant.');
+      return;
+    }
+    setSideError('');
+    const res = await fetch('/api/group-orders', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ restaurantId: cart.restaurantId })
+    });
+    const data = (await res.json()) as GroupOrderView & { error?: string };
+    if (!res.ok) {
+      setSideError(data.error || 'Could not start group order.');
+      return;
+    }
+    await refreshCartAndOrders();
+  };
+
+  const joinGroupOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = joinCode.trim();
+    if (!code) return;
+    setSideError('');
+    const res = await fetch(`/api/group-orders/${encodeURIComponent(code)}`, {
+      headers: authHeaders()
+    });
+    const data = (await res.json()) as GroupOrderView & { error?: string };
+    if (!res.ok) {
+      setSideError(data.error || 'Group order not found.');
+      return;
+    }
+    setGroupOrders((prev) => (prev.some((g) => g.inviteCode === data.inviteCode) ? prev : [data, ...prev]));
+    setJoinCode('');
+  };
+
+  const copyInviteLink = async (inviteCode: string) => {
+    const link = `${window.location.origin}/?group=${encodeURIComponent(inviteCode)}`;
+    await navigator.clipboard.writeText(link).catch(() => undefined);
+    setCopiedCode(inviteCode);
+    setTimeout(() => setCopiedCode(null), 1800);
+  };
+
   if (!token || !user) {
     return (
       <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4">
@@ -672,6 +817,15 @@ export default function App() {
                       · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
                     </>
                   )}
+                  {contextCue && (
+                    <>
+                      {' '}
+                      · {contextCue.mealWindow.label}
+                      {contextCue.weather
+                        ? ` (${contextCue.weather.temperatureC}°C ${contextCue.weather.condition})`
+                        : ''}
+                    </>
+                  )}
                 </p>
                 <div className="mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {QUICK_PROMPTS.map((item) => (
@@ -722,8 +876,19 @@ export default function App() {
                             {m.content}
                           </div>
                         ) : (
-                          <div className="text-sm leading-7 text-zinc-200 whitespace-pre-wrap">
-                            {m.content || (streaming ? 'Thinking...' : '')}
+                          <div className="space-y-1">
+                            <div className="text-sm leading-7 text-zinc-200 whitespace-pre-wrap">
+                              {m.content || (streaming ? 'Thinking...' : '')}
+                            </div>
+                            {supportsVoiceOutput && m.content && (
+                              <button
+                                type="button"
+                                onClick={() => speakText(m.content)}
+                                className="text-[11px] text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                              >
+                                Listen
+                              </button>
+                            )}
                           </div>
                         )}
 
@@ -784,6 +949,34 @@ export default function App() {
                 placeholder="Ask Genie what to order..."
                 className="min-w-0 flex-1 h-10 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
               />
+              {supportsVoiceInput && (
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  disabled={streaming}
+                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                  className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    listening
+                      ? 'bg-red-500/20 text-red-300 border border-red-500/50'
+                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={streaming || !input.trim()}
@@ -1006,6 +1199,64 @@ export default function App() {
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </section>
+            <section className="px-5 py-5 border-t border-zinc-800/70">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-zinc-100">Group order</h3>
+                {cart?.restaurantId && (
+                  <button
+                    type="button"
+                    onClick={() => void startGroupOrder()}
+                    className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                  >
+                    Start link
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3">
+                <input
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder="grp_invite_code"
+                  className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
+                >
+                  Join
+                </button>
+              </form>
+
+              {groupOrders.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  Add a dish to start a shared group order link or join with an invite code.
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-800/60">
+                  {groupOrders.map((g) => (
+                    <div key={g.id} className="py-2.5 first:pt-0 space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-zinc-100 truncate">
+                          {g.restaurantName}
+                        </span>
+                        <span className="tabular-nums text-zinc-400">{g.itemCount} items</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+                        <span className="truncate">{g.inviteCode}</span>
+                        <button
+                          type="button"
+                          onClick={() => void copyInviteLink(g.inviteCode)}
+                          className="text-emerald-400 hover:text-emerald-300 cursor-pointer shrink-0"
+                        >
+                          {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

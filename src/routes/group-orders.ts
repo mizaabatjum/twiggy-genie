@@ -1,0 +1,106 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DatabaseSync } from 'node:sqlite';
+import { AuthError, requireUser } from '../auth/service.js';
+import { readJsonBody, sendJson } from '../auth/routes.js';
+import { GuardrailError } from '../services/guardrails.js';
+import { getMealWindow, getWeatherCue } from '../services/context.js';
+import {
+  addGroupOrderItem,
+  closeGroupOrder,
+  createGroupOrder,
+  getGroupOrderByInvite,
+  listUserGroupOrders
+} from '../services/group-orders.js';
+
+function decodeCode(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new GuardrailError(400, 'INVALID_PATH_PARAM', 'Malformed invite code');
+  }
+}
+
+export async function handleBonusRequest(
+  db: DatabaseSync,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL
+): Promise<boolean> {
+  const method = (req.method ?? 'GET').toUpperCase();
+  const pathname = url.pathname;
+
+  try {
+    if (method === 'GET' && pathname === '/api/suggestions/context') {
+      const { user } = requireUser(db, req.headers.authorization);
+      const mealWindow = getMealWindow();
+      const weather = await getWeatherCue(user.city, user.lat, user.lng);
+      sendJson(res, 200, { mealWindow, weather });
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/group-orders') {
+      const { user } = requireUser(db, req.headers.authorization);
+      sendJson(res, 200, { groupOrders: listUserGroupOrders(db, user.id) });
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/group-orders') {
+      const { user } = requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      const restaurantId = typeof body.restaurantId === 'string' ? body.restaurantId.trim() : '';
+      if (!restaurantId) {
+        sendJson(res, 400, { error: 'restaurantId is required', code: 'INVALID_RESTAURANT_ID' });
+        return true;
+      }
+      sendJson(res, 201, createGroupOrder(db, user, restaurantId));
+      return true;
+    }
+
+    const itemsMatch = /^\/api\/group-orders\/([^/]+)\/items$/.exec(pathname);
+    if (method === 'POST' && itemsMatch) {
+      const { user } = requireUser(db, req.headers.authorization);
+      const inviteCode = decodeCode(itemsMatch[1]);
+      const body = await readJsonBody(req);
+      const dishId = typeof body.dishId === 'string' ? body.dishId.trim() : '';
+      if (!dishId) {
+        sendJson(res, 400, { error: 'dishId is required', code: 'INVALID_DISH_ID' });
+        return true;
+      }
+      const quantity = body.quantity === undefined ? 1 : Number(body.quantity);
+      sendJson(res, 200, addGroupOrderItem(db, user, inviteCode, dishId, quantity));
+      return true;
+    }
+
+    const closeMatch = /^\/api\/group-orders\/([^/]+)\/close$/.exec(pathname);
+    if (method === 'POST' && closeMatch) {
+      const { user } = requireUser(db, req.headers.authorization);
+      const inviteCode = decodeCode(closeMatch[1]);
+      sendJson(res, 200, closeGroupOrder(db, user, inviteCode));
+      return true;
+    }
+
+    const singleMatch = /^\/api\/group-orders\/([^/]+)$/.exec(pathname);
+    if (method === 'GET' && singleMatch) {
+      requireUser(db, req.headers.authorization);
+      const inviteCode = decodeCode(singleMatch[1]);
+      sendJson(res, 200, getGroupOrderByInvite(db, inviteCode));
+      return true;
+    }
+
+    return false;
+  } catch (err) {
+    if (err instanceof AuthError) {
+      sendJson(res, err.status, { error: err.message, code: err.code });
+      return true;
+    }
+    if (err instanceof GuardrailError) {
+      sendJson(res, err.status, {
+        error: err.message,
+        code: err.code,
+        ...(err.details ? { details: err.details } : {})
+      });
+      return true;
+    }
+    throw err;
+  }
+}

@@ -8,6 +8,7 @@ import { seedDatabase } from './db/seed.js';
 import { AuthError, requireUser } from './auth/service.js';
 import { handleAuthRequest, readJsonBody, sendJson } from './auth/routes.js';
 import { handleCommerceRequest } from './routes/commerce.js';
+import { handleBonusRequest } from './routes/group-orders.js';
 import { handleMcpHttpRequest } from './mcp/server.js';
 import { clearChatHistory, getChatHistory, runGenieAgent } from './agent/loop.js';
 
@@ -204,6 +205,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
       if (await handleAuthRequest(db, req, res, url.pathname)) return;
       if (await handleCommerceRequest(db, req, res, url)) return;
+      if (await handleBonusRequest(db, req, res, url)) return;
 
       if (
         method === 'GET' &&
