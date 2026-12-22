@@ -10,6 +10,7 @@ import {
   GEMINI_DEFAULT_MODEL,
   OPENROUTER_DEFAULT_MODEL,
   estimateOpenRouterCostUsd,
+  resolveFallbackLlmConfig,
   resolveLlmConfig
 } from '../src/agent/loop.js';
 
@@ -64,7 +65,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
 
   it('uses allowed OpenRouter and Gemini default models and selects provider cleanly', () => {
     assert.equal(OPENROUTER_DEFAULT_MODEL, 'nvidia/nemotron-3.5-lightning:free');
-    assert.equal(GEMINI_DEFAULT_MODEL, 'gemini-3.6-flash');
+    assert.equal(GEMINI_DEFAULT_MODEL, 'gemini-3.8-flash');
     assert.doesNotMatch(OPENROUTER_DEFAULT_MODEL, /gemini-2\.5-flash|gemini-4-helium/i);
     assert.doesNotMatch(GEMINI_DEFAULT_MODEL, /gemini-2\.5-flash|gemini-4-helium/i);
     assert.equal(estimateOpenRouterCostUsd(1000, 500, 'nvidia/nemotron-3.5-lightning:free'), 0);
@@ -75,7 +76,16 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     process.env.GEMINI_API_KEY = 'test-gemini-placeholder';
     const resolvedGemini = resolveLlmConfig();
     assert.equal(resolvedGemini?.provider, 'gemini');
-    assert.equal(resolvedGemini?.model, 'gemini-3.6-flash');
+    assert.equal(resolvedGemini?.model, 'gemini-3.8-flash');
+
+    process.env.OPENROUTER_API_KEY = 'test-openrouter-placeholder';
+    const primary = resolveLlmConfig();
+    assert.equal(primary?.provider, 'openrouter');
+    const fallback = primary ? resolveFallbackLlmConfig(primary) : null;
+    assert.equal(fallback?.provider, 'gemini');
+    assert.equal(fallback?.model, 'gemini-3.8-flash');
+
+    delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;
     assert.equal(resolveLlmConfig(), null);
   });

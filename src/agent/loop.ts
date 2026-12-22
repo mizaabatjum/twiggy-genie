@@ -11,7 +11,7 @@ import {
 } from '../services/context.js';
 
 export const OPENROUTER_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
-export const GEMINI_DEFAULT_MODEL = 'gemini-3.6-flash';
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const GEMINI_OPENAI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const MAX_TOOL_STEPS = 8;
@@ -61,6 +61,22 @@ export function resolveLlmConfig(): ResolvedLlmConfig | null {
       'Content-Type': 'application/json',
       'HTTP-Referer': 'https://twiggy-genie.local',
       'X-Title': 'Twiggy Genie'
+    }
+  };
+}
+
+export function resolveFallbackLlmConfig(primary: ResolvedLlmConfig): ResolvedLlmConfig | null {
+  if (primary.provider !== 'openrouter') return null;
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) return null;
+  return {
+    provider: 'gemini',
+    apiKey: geminiKey,
+    model: process.env.GEMINI_MODEL?.trim() || GEMINI_DEFAULT_MODEL,
+    url: GEMINI_OPENAI_URL,
+    headers: {
+      Authorization: `Bearer ${geminiKey}`,
+      'Content-Type': 'application/json'
     }
   };
 }
@@ -301,13 +317,14 @@ export async function runGenieAgent(params: {
   callbacks?: AgentCallbacks;
   persistHistory?: boolean;
 }): Promise<AgentRunResult> {
-  const llm = resolveLlmConfig();
-  if (!llm) {
+  const primaryLlm = resolveLlmConfig();
+  if (!primaryLlm) {
     throw new Error(
       'No LLM API key configured. Set OPENROUTER_API_KEY or GEMINI_API_KEY in .env to chat with Genie.'
     );
   }
-  const { model } = llm;
+  let llm = primaryLlm;
+  let activeModel = llm.model;
 
   const persist = params.persistHistory !== false;
   const history = persist ? getChatHistory(params.db, params.user.id, 12) : [];
@@ -358,17 +375,38 @@ export async function runGenieAgent(params: {
     let finalReply = '';
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-      const { response, payload } = await fetchOpenRouterWithRetry(llm.url, {
+      let { response, payload } = await fetchOpenRouterWithRetry(llm.url, {
         method: 'POST',
         headers: llm.headers,
         body: JSON.stringify({
-          model,
+          model: activeModel,
           messages,
           tools: openRouterTools,
           tool_choice: 'auto',
           temperature: 0.2
         })
       });
+
+      if (!response.ok && (response.status === 429 || response.status === 502)) {
+        const fallback = resolveFallbackLlmConfig(llm);
+        if (fallback) {
+          llm = fallback;
+          activeModel = fallback.model;
+          const retryRes = await fetchOpenRouterWithRetry(llm.url, {
+            method: 'POST',
+            headers: llm.headers,
+            body: JSON.stringify({
+              model: activeModel,
+              messages,
+              tools: openRouterTools,
+              tool_choice: 'auto',
+              temperature: 0.2
+            })
+          });
+          response = retryRes.response;
+          payload = retryRes.payload;
+        }
+      }
 
       if (!response.ok) {
         const msg = payload.error?.message || `${llm.provider} HTTP ${response.status}`;
@@ -440,13 +478,13 @@ export async function runGenieAgent(params: {
     return {
       reply: finalReply,
       traces,
-      model,
+      model: activeModel,
       promptTokens,
       completionTokens,
       estimatedCostUsd:
         reportedCostUsd !== null
           ? Math.round(reportedCostUsd * 1_000_000) / 1_000_000
-          : estimateOpenRouterCostUsd(promptTokens, completionTokens, model)
+          : estimateOpenRouterCostUsd(promptTokens, completionTokens, activeModel)
     };
   } finally {
     await mcpClient.close().catch(() => undefined);
