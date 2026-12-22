@@ -1,0 +1,284 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
+import { initSchema } from '../src/db/database.js';
+import { seedDatabase } from '../src/db/seed.js';
+import { handleAuthRequest } from '../src/auth/routes.js';
+import { CITY_CENTERS, type User } from '../src/types.js';
+
+interface JsonResponse<T = Record<string, unknown>> {
+  status: number;
+  data: T;
+}
+
+describe('ISSUE-002 Auth and per-user isolation', () => {
+  let db: DatabaseSync;
+  let server: http.Server;
+  let baseUrl: string;
+
+  async function request<T = Record<string, unknown>>(
+    method: string,
+    pathname: string,
+    options: { body?: unknown; rawBody?: string; token?: string } = {}
+  ): Promise<JsonResponse<T>> {
+    const headers: Record<string, string> = {};
+    let body: string | undefined;
+
+    if (options.rawBody !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = options.rawBody;
+    } else if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(options.body);
+    }
+    if (options.token) {
+      headers.Authorization = `Bearer ${options.token}`;
+    }
+
+    const res = await fetch(`${baseUrl}${pathname}`, { method, headers, body });
+    const data = (await res.json()) as T;
+    return { status: res.status, data };
+  }
+
+  before(async () => {
+    db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON;');
+    initSchema(db);
+    seedDatabase(db);
+
+    server = http.createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      handleAuthRequest(db, req, res, url.pathname)
+        .then((handled) => {
+          if (!handled) {
+            res.writeHead(404, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Not found' }));
+          }
+        })
+        .catch(() => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Internal error' }));
+        });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+    db.close();
+  });
+
+  it('POST /api/eval/token creates an isolated eval user with exact diet, allergens, city, and budget', async () => {
+    const res = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: {
+        diet: 'jain',
+        allergens: ['Peanut', 'egg', 'peanut', '  dairy '],
+        city: 'Mumbai',
+        budget: 450
+      }
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(typeof res.data.token, 'string');
+    assert.ok(res.data.token.length >= 32);
+    assert.equal(res.data.user.isEval, true);
+    assert.equal(res.data.user.diet, 'jain');
+    assert.deepEqual(res.data.user.allergens, ['peanut', 'egg', 'dairy']);
+    assert.equal(res.data.user.city, 'Mumbai');
+    assert.equal(res.data.user.lat, CITY_CENTERS.Mumbai.lat);
+    assert.equal(res.data.user.lng, CITY_CENTERS.Mumbai.lng);
+    assert.equal(res.data.user.budget, 450);
+    assert.equal('password_hash' in (res.data.user as unknown as Record<string, unknown>), false);
+  });
+
+  it('POST /api/eval/token rejects invalid diet and non-positive budget', async () => {
+    const badDiet = await request<{ error: string; code: string }>('POST', '/api/eval/token', {
+      body: { diet: 'keto', allergens: [], city: 'Pune', budget: 500 }
+    });
+    assert.equal(badDiet.status, 400);
+    assert.equal(badDiet.data.code, 'INVALID_DIET');
+
+    const badBudget = await request<{ error: string; code: string }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', allergens: [], city: 'Pune', budget: -100 }
+    });
+    assert.equal(badBudget.status, 400);
+    assert.equal(badBudget.data.code, 'INVALID_BUDGET');
+  });
+
+  it('two eval tokens are completely isolated users', async () => {
+    const a = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 }
+    });
+    const b = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'nonveg', allergens: [], city: 'Delhi', budget: 1200 }
+    });
+
+    assert.notEqual(a.data.token, b.data.token);
+    assert.notEqual(a.data.user.id, b.data.user.id);
+
+    const patchA = await request<{ user: User }>('PATCH', '/api/profile', {
+      token: a.data.token,
+      body: { diet: 'eggetarian', city: 'Pune', allergens: ['soy'], budget: 800 }
+    });
+    assert.equal(patchA.status, 200);
+    assert.equal(patchA.data.user.diet, 'eggetarian');
+    assert.equal(patchA.data.user.city, 'Pune');
+    assert.equal(patchA.data.user.lat, CITY_CENTERS.Pune.lat);
+    assert.equal(patchA.data.user.lng, CITY_CENTERS.Pune.lng);
+    assert.deepEqual(patchA.data.user.allergens, ['soy']);
+    assert.equal(patchA.data.user.budget, 800);
+
+    // User B must remain completely untouched
+    const meB = await request<{ user: User }>('GET', '/api/profile', { token: b.data.token });
+    assert.equal(meB.status, 200);
+    assert.equal(meB.data.user.diet, 'nonveg');
+    assert.equal(meB.data.user.city, 'Delhi');
+    assert.deepEqual(meB.data.user.allergens, []);
+    assert.equal(meB.data.user.budget, 1200);
+  });
+
+  it('signup creates a user, blocks duplicate emails, and never leaks password hashes', async () => {
+    const created = await request<{ token: string; user: User }>('POST', '/api/auth/signup', {
+      body: {
+        email: 'Alice@Example.com',
+        password: 'password123',
+        name: 'Alice',
+        city: 'Hyderabad',
+        diet: 'eggetarian',
+        allergens: ['gluten'],
+        budget: 650
+      }
+    });
+
+    assert.equal(created.status, 201);
+    assert.equal(created.data.user.email, 'alice@example.com');
+    assert.equal(created.data.user.isEval, false);
+    assert.equal(created.data.user.city, 'Hyderabad');
+    assert.equal(created.data.user.diet, 'eggetarian');
+    assert.deepEqual(created.data.user.allergens, ['gluten']);
+    assert.equal('password_hash' in (created.data.user as unknown as Record<string, unknown>), false);
+
+    const dup = await request<{ code: string }>('POST', '/api/auth/signup', {
+      body: { email: 'alice@example.com', password: 'password456' }
+    });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.data.code, 'EMAIL_EXISTS');
+  });
+
+  it('login works for seeded demo user and rejects bad credentials', async () => {
+    const ok = await request<{ token: string; user: User }>('POST', '/api/auth/login', {
+      body: { email: 'demo@twiggy.local', password: 'twiggy123' }
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.user.id, 'user_demo');
+    assert.equal(ok.data.user.diet, 'veg');
+
+    const wrongPwd = await request<{ code: string }>('POST', '/api/auth/login', {
+      body: { email: 'demo@twiggy.local', password: 'wrong' }
+    });
+    assert.equal(wrongPwd.status, 401);
+    assert.equal(wrongPwd.data.code, 'INVALID_CREDENTIALS');
+
+    const unknown = await request<{ code: string }>('POST', '/api/auth/login', {
+      body: { email: 'nobody@twiggy.local', password: 'password123' }
+    });
+    assert.equal(unknown.status, 401);
+    assert.equal(unknown.data.code, 'INVALID_CREDENTIALS');
+  });
+
+  it('logout revokes only the presented token while other sessions remain active', async () => {
+    const session1 = await request<{ token: string }>('POST', '/api/auth/login', {
+      body: { email: 'demo@twiggy.local', password: 'twiggy123' }
+    });
+    const session2 = await request<{ token: string }>('POST', '/api/auth/login', {
+      body: { email: 'demo@twiggy.local', password: 'twiggy123' }
+    });
+
+    const out = await request<{ ok: boolean }>('POST', '/api/auth/logout', {
+      token: session1.data.token
+    });
+    assert.equal(out.status, 200);
+    assert.equal(out.data.ok, true);
+
+    const me1 = await request('GET', '/api/auth/me', { token: session1.data.token });
+    assert.equal(me1.status, 401);
+
+    const me2 = await request<{ user: User }>('GET', '/api/auth/me', { token: session2.data.token });
+    assert.equal(me2.status, 200);
+    assert.equal(me2.data.user.id, 'user_demo');
+  });
+
+  it('profile edit ignores immutable fields and enforces Bearer auth', async () => {
+    const noAuth = await request('GET', '/api/profile');
+    assert.equal(noAuth.status, 401);
+
+    const evalUser = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', allergens: [], city: 'Chennai', budget: 500 }
+    });
+    const patched = await request<{ user: User }>('PUT', '/api/profile', {
+      token: evalUser.data.token,
+      body: {
+        id: 'user_demo',
+        email: 'hacked@twiggy.local',
+        isEval: false,
+        name: 'Updated Name',
+        address: 'T. Nagar, Chennai'
+      }
+    });
+
+    assert.equal(patched.status, 200);
+    assert.equal(patched.data.user.id, evalUser.data.user.id);
+    assert.equal(patched.data.user.email, evalUser.data.user.email);
+    assert.equal(patched.data.user.isEval, true);
+    assert.equal(patched.data.user.name, 'Updated Name');
+    assert.equal(patched.data.user.address, 'T. Nagar, Chennai');
+  });
+
+  it('rejects malformed JSON bodies cleanly with 400', async () => {
+    const res = await request<{ code: string }>('POST', '/api/eval/token', {
+      rawBody: '{bad json'
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.code, 'INVALID_JSON');
+  });
+
+  it('isolates cart_items, orders, and chat_history per authenticated user', async () => {
+    const a = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }
+    });
+    const b = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }
+    });
+    const now = new Date().toISOString();
+
+    db.prepare(
+      'INSERT INTO cart_items (user_id, dish_id, quantity, updated_at) VALUES (?, ?, ?, ?)'
+    ).run(a.data.user.id, 'D0001', 2, now);
+    db.prepare(
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, items_json, subtotal, delivery_fee, total, status, eta_minutes, delivery_address, created_at, updated_at)
+       VALUES (?, ?, 'R001', 'Test Resto', '[]', 200, 40, 240, 'PLACED', 30, 'Addr A', ?, ?)`
+    ).run('ORD_ISO_A', a.data.user.id, now, now);
+    db.prepare(
+      `INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at)
+       VALUES (?, ?, 'user', 'private message', '[]', ?)`
+    ).run('CHAT_ISO_A', a.data.user.id, now);
+
+    const cartB = db.prepare('SELECT * FROM cart_items WHERE user_id = ?').all(b.data.user.id);
+    const ordersB = db.prepare('SELECT * FROM orders WHERE user_id = ?').all(b.data.user.id);
+    const chatB = db.prepare('SELECT * FROM chat_history WHERE user_id = ?').all(b.data.user.id);
+
+    assert.equal(cartB.length, 0);
+    assert.equal(ordersB.length, 0);
+    assert.equal(chatB.length, 0);
+
+    const cartA = db.prepare('SELECT * FROM cart_items WHERE user_id = ?').all(a.data.user.id);
+    assert.equal(cartA.length, 1);
+  });
+});

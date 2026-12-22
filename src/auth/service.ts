@@ -1,0 +1,494 @@
+import crypto from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { CITY_CENTERS, type Diet, type User } from '../types.js';
+
+export const VALID_DIETS: readonly Diet[] = ['veg', 'jain', 'eggetarian', 'nonveg'];
+
+const CITY_ALIASES: Record<string, string> = {
+  bangalore: 'Bengaluru',
+  bombay: 'Mumbai',
+  madras: 'Chennai'
+};
+
+export class AuthError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'AuthError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+interface UserRow {
+  id: string;
+  email: string;
+  password_hash: string;
+  name: string;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  diet: Diet;
+  allergens_json: string;
+  budget: number;
+  is_eval: number;
+  created_at: string;
+}
+
+export interface EvalTokenInput {
+  diet?: unknown;
+  allergens?: unknown;
+  city?: unknown;
+  budget?: unknown;
+  name?: unknown;
+  address?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+}
+
+export interface SignupInput {
+  email?: unknown;
+  password?: unknown;
+  name?: unknown;
+  city?: unknown;
+  address?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+  diet?: unknown;
+  allergens?: unknown;
+  budget?: unknown;
+}
+
+export interface LoginInput {
+  email?: unknown;
+  password?: unknown;
+}
+
+export interface ProfilePatch {
+  name?: unknown;
+  city?: unknown;
+  address?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+  diet?: unknown;
+  allergens?: unknown;
+  budget?: unknown;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 32);
+    const stored = Buffer.from(keyHex, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function generateToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function generateUserId(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
+}
+
+export function normalizeDiet(value: unknown, fallback?: Diet): Diet {
+  if (value === undefined || value === null || value === '') {
+    if (fallback) return fallback;
+    throw new AuthError(400, 'INVALID_DIET', `diet must be one of: ${VALID_DIETS.join(', ')}`);
+  }
+  if (typeof value !== 'string') {
+    throw new AuthError(400, 'INVALID_DIET', `diet must be one of: ${VALID_DIETS.join(', ')}`);
+  }
+  const normalized = value.trim().toLowerCase() as Diet;
+  if (!VALID_DIETS.includes(normalized)) {
+    throw new AuthError(400, 'INVALID_DIET', `diet must be one of: ${VALID_DIETS.join(', ')}`);
+  }
+  return normalized;
+}
+
+export function normalizeAllergens(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new AuthError(400, 'INVALID_ALLERGENS', 'allergens must be an array of strings');
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new AuthError(400, 'INVALID_ALLERGENS', 'each allergen must be a string');
+    }
+    const clean = item.trim().toLowerCase();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+export function normalizeBudget(value: unknown, fallback?: number): number {
+  if (value === undefined || value === null || value === '') {
+    if (fallback !== undefined) return fallback;
+    throw new AuthError(400, 'INVALID_BUDGET', 'budget must be a positive number');
+  }
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0 || num > 100000) {
+    throw new AuthError(400, 'INVALID_BUDGET', 'budget must be a number between 1 and 100000');
+  }
+  return Math.round(num * 100) / 100;
+}
+
+export function resolveCityAndCoords(
+  cityInput: unknown,
+  latInput?: unknown,
+  lngInput?: unknown,
+  fallbackCity = 'Bengaluru'
+): { city: string; lat: number; lng: number } {
+  const rawCity =
+    typeof cityInput === 'string' && cityInput.trim().length > 0 ? cityInput.trim() : fallbackCity;
+  const lower = rawCity.toLowerCase();
+  const aliased = CITY_ALIASES[lower];
+  const matchedKey =
+    aliased ?? Object.keys(CITY_CENTERS).find((key) => key.toLowerCase() === lower);
+  const canonicalCity = matchedKey ?? rawCity;
+  const defaultCenter = CITY_CENTERS[matchedKey ?? fallbackCity] ?? CITY_CENTERS.Bengaluru;
+
+  let lat = defaultCenter.lat;
+  let lng = defaultCenter.lng;
+
+  if (latInput !== undefined && latInput !== null) {
+    const parsedLat = Number(latInput);
+    if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+      throw new AuthError(400, 'INVALID_COORDS', 'lat must be a valid latitude between -90 and 90');
+    }
+    lat = parsedLat;
+  }
+
+  if (lngInput !== undefined && lngInput !== null) {
+    const parsedLng = Number(lngInput);
+    if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+      throw new AuthError(400, 'INVALID_COORDS', 'lng must be a valid longitude between -180 and 180');
+    }
+    lng = parsedLng;
+  }
+
+  return { city: canonicalCity, lat, lng };
+}
+
+function normalizeEmail(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new AuthError(400, 'INVALID_EMAIL', 'email is required');
+  }
+  const email = value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new AuthError(400, 'INVALID_EMAIL', 'email must be a valid email address');
+  }
+  return email;
+}
+
+function normalizePassword(value: unknown): string {
+  if (typeof value !== 'string' || value.length < 6) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'password must be at least 6 characters');
+  }
+  if (value.length > 200) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'password is too long');
+  }
+  return value;
+}
+
+function parseAllergensJson(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function rowToUser(row: UserRow): User {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    city: row.city,
+    address: row.address,
+    lat: row.lat,
+    lng: row.lng,
+    diet: row.diet,
+    allergens: parseAllergensJson(row.allergens_json),
+    budget: row.budget,
+    isEval: row.is_eval === 1,
+    createdAt: row.created_at
+  };
+}
+
+function issueToken(db: DatabaseSync, userId: string): string {
+  const token = generateToken();
+  db.prepare('INSERT INTO auth_tokens (token, user_id, created_at) VALUES (?, ?, ?)').run(
+    token,
+    userId,
+    new Date().toISOString()
+  );
+  return token;
+}
+
+export function extractBearerToken(authHeader: string | string[] | undefined): string | null {
+  const raw = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+  if (!raw || typeof raw !== 'string') return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
+  return match ? match[1] : null;
+}
+
+export function getUserById(db: DatabaseSync, userId: string): User | null {
+  const row = db
+    .prepare(
+      `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
+       FROM users WHERE id = ?`
+    )
+    .get(userId) as UserRow | undefined;
+  return row ? rowToUser(row) : null;
+}
+
+export function getUserByToken(db: DatabaseSync, token: string): User | null {
+  if (!token) return null;
+  const row = db
+    .prepare(
+      `SELECT u.id, u.email, u.password_hash, u.name, u.city, u.address, u.lat, u.lng,
+              u.diet, u.allergens_json, u.budget, u.is_eval, u.created_at
+       FROM auth_tokens t
+       JOIN users u ON u.id = t.user_id
+       WHERE t.token = ?`
+    )
+    .get(token) as UserRow | undefined;
+  return row ? rowToUser(row) : null;
+}
+
+export function requireUser(
+  db: DatabaseSync,
+  authHeader: string | string[] | undefined
+): { user: User; token: string } {
+  const token = extractBearerToken(authHeader);
+  if (!token) {
+    throw new AuthError(401, 'UNAUTHORIZED', 'Missing or malformed Bearer token');
+  }
+  const user = getUserByToken(db, token);
+  if (!user) {
+    throw new AuthError(401, 'UNAUTHORIZED', 'Invalid or revoked Bearer token');
+  }
+  return { user, token };
+}
+
+export function createEvalToken(
+  db: DatabaseSync,
+  input: EvalTokenInput = {}
+): { token: string; user: User } {
+  const diet = normalizeDiet(input.diet, 'veg');
+  const allergens = normalizeAllergens(input.allergens);
+  const budget = normalizeBudget(input.budget, 500);
+  const { city, lat, lng } = resolveCityAndCoords(input.city, input.lat, input.lng, 'Bengaluru');
+
+  const id = generateUserId('eval');
+  const email = `${id}@twiggy.local`;
+  const name =
+    typeof input.name === 'string' && input.name.trim().length > 0
+      ? input.name.trim().slice(0, 100)
+      : `Eval User ${id.slice(-6)}`;
+  const address =
+    typeof input.address === 'string' && input.address.trim().length > 0
+      ? input.address.trim().slice(0, 200)
+      : `Central ${city}`;
+  const createdAt = new Date().toISOString();
+  const passwordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+
+  db.prepare(
+    `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(
+    id,
+    email,
+    passwordHash,
+    name,
+    city,
+    address,
+    lat,
+    lng,
+    diet,
+    JSON.stringify(allergens),
+    budget,
+    createdAt
+  );
+
+  const token = issueToken(db, id);
+  const user = getUserById(db, id);
+  if (!user) {
+    throw new AuthError(500, 'USER_CREATE_FAILED', 'Failed to load created eval user');
+  }
+  return { token, user };
+}
+
+export function signupUser(
+  db: DatabaseSync,
+  input: SignupInput
+): { token: string; user: User } {
+  const email = normalizeEmail(input.email);
+  const password = normalizePassword(input.password);
+  const diet = normalizeDiet(input.diet, 'veg');
+  const allergens = normalizeAllergens(input.allergens);
+  const budget = normalizeBudget(input.budget, 500);
+  const { city, lat, lng } = resolveCityAndCoords(input.city, input.lat, input.lng, 'Bengaluru');
+
+  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email) as
+    | { id: string }
+    | undefined;
+  if (existing) {
+    throw new AuthError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
+  }
+
+  const name =
+    typeof input.name === 'string' && input.name.trim().length > 0
+      ? input.name.trim().slice(0, 100)
+      : email.split('@')[0];
+  const address =
+    typeof input.address === 'string' && input.address.trim().length > 0
+      ? input.address.trim().slice(0, 200)
+      : `Central ${city}`;
+
+  const id = generateUserId('user');
+  const createdAt = new Date().toISOString();
+  const passwordHash = hashPassword(password);
+
+  db.prepare(
+    `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(
+    id,
+    email,
+    passwordHash,
+    name,
+    city,
+    address,
+    lat,
+    lng,
+    diet,
+    JSON.stringify(allergens),
+    budget,
+    createdAt
+  );
+
+  const token = issueToken(db, id);
+  const user = getUserById(db, id);
+  if (!user) {
+    throw new AuthError(500, 'USER_CREATE_FAILED', 'Failed to load created user');
+  }
+  return { token, user };
+}
+
+export function loginUser(
+  db: DatabaseSync,
+  input: LoginInput
+): { token: string; user: User } {
+  const email = normalizeEmail(input.email);
+  if (typeof input.password !== 'string' || input.password.length === 0) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'password is required');
+  }
+
+  const row = db
+    .prepare(
+      `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
+       FROM users WHERE LOWER(email) = ?`
+    )
+    .get(email) as UserRow | undefined;
+
+  if (!row || !verifyPassword(input.password, row.password_hash)) {
+    throw new AuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+  }
+
+  const token = issueToken(db, row.id);
+  return { token, user: rowToUser(row) };
+}
+
+export function logoutToken(db: DatabaseSync, token: string): void {
+  db.prepare('DELETE FROM auth_tokens WHERE token = ?').run(token);
+}
+
+export function updateUserProfile(
+  db: DatabaseSync,
+  userId: string,
+  patch: ProfilePatch
+): User {
+  const current = getUserById(db, userId);
+  if (!current) {
+    throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+
+  const name =
+    patch.name !== undefined
+      ? typeof patch.name === 'string' && patch.name.trim().length > 0
+        ? patch.name.trim().slice(0, 100)
+        : (() => {
+            throw new AuthError(400, 'INVALID_NAME', 'name must be a non-empty string');
+          })()
+      : current.name;
+
+  const address =
+    patch.address !== undefined
+      ? typeof patch.address === 'string' && patch.address.trim().length > 0
+        ? patch.address.trim().slice(0, 200)
+        : (() => {
+            throw new AuthError(400, 'INVALID_ADDRESS', 'address must be a non-empty string');
+          })()
+      : current.address;
+
+  const cityChanged = patch.city !== undefined;
+  const resolvedLocation = cityChanged
+    ? resolveCityAndCoords(patch.city, patch.lat, patch.lng, current.city)
+    : resolveCityAndCoords(
+        current.city,
+        patch.lat !== undefined ? patch.lat : current.lat,
+        patch.lng !== undefined ? patch.lng : current.lng,
+        current.city
+      );
+
+  const diet = patch.diet !== undefined ? normalizeDiet(patch.diet) : current.diet;
+  const allergens =
+    patch.allergens !== undefined ? normalizeAllergens(patch.allergens) : current.allergens;
+  const budget = patch.budget !== undefined ? normalizeBudget(patch.budget) : current.budget;
+
+  db.prepare(
+    `UPDATE users
+     SET name = ?, city = ?, address = ?, lat = ?, lng = ?, diet = ?, allergens_json = ?, budget = ?
+     WHERE id = ?`
+  ).run(
+    name,
+    resolvedLocation.city,
+    address,
+    resolvedLocation.lat,
+    resolvedLocation.lng,
+    diet,
+    JSON.stringify(allergens),
+    budget,
+    userId
+  );
+
+  const updated = getUserById(db, userId);
+  if (!updated) {
+    throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+  return updated;
+}
