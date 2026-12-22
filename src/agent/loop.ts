@@ -266,7 +266,8 @@ export async function runGenieAgent(params: {
           tools: openRouterTools,
           tool_choice: 'auto',
           temperature: 0.2
-        })
+        }),
+        signal: AbortSignal.timeout(45_000)
       });
 
       const payload = (await response.json()) as OpenRouterResponse;

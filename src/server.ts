@@ -29,19 +29,30 @@ function applyCorsHeaders(res: http.ServerResponse): void {
     'Content-Type, Authorization, Accept, Mcp-Session-Id'
   );
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
 }
 
 function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: string): boolean {
   if (!fs.existsSync(webDistDir)) return false;
 
-  const normalized = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const resolved = path.resolve(webDistDir, normalized);
-  if (!resolved.startsWith(path.resolve(webDistDir))) return false;
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+
+  const baseDir = path.resolve(webDistDir);
+  const basePrefix = baseDir.endsWith(path.sep) ? baseDir : `${baseDir}${path.sep}`;
+  const normalized = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+  const resolved = path.resolve(baseDir, normalized);
+  if (resolved !== baseDir && !resolved.startsWith(basePrefix)) return false;
 
   const target =
     fs.existsSync(resolved) && fs.statSync(resolved).isFile()
       ? resolved
-      : path.join(webDistDir, 'index.html');
+      : path.join(baseDir, 'index.html');
   if (!fs.existsSync(target)) return false;
 
   const ext = path.extname(target).toLowerCase();
@@ -219,6 +230,10 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 const isMain =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(envPath);
+  }
   const port = Number(process.env.PORT ?? 3000);
   const server = createTwiggyServer();
   server.listen(port, () => {
