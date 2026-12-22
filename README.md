@@ -8,6 +8,7 @@ Order food safely from any MCP-compatible AI assistant or Twiggy Genie's streami
 * **Stateless Streamable HTTP MCP server (`/mcp`):** Bearer-authenticated endpoint exposing all 8 Zod-typed tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
 * **Deterministic guardrails in code:** diet enforcement (`veg`, `jain`, `eggetarian`, `nonveg`), allergen blocking (including `egg` as both `veg_type` and allergen), closed-restaurant blocking (`409`), single-use 5-minute `confirmation_id` with SHA-256 `cart_hash`, explicit double confirmation above `₹2,000` (`428`), and prompt-injection stripping/isolation across all 8 adversarial restaurant descriptions.
 * **Genie web agent & UI:** OpenRouter-only tool-calling agent connected directly to `/mcp` with past-order preference memory (`G2`), plus a Tailwind CSS v4 Obsidian Black + Emerald Green React UI.
+* **Bonus features (`ISSUE-008`):** Web Speech API voice input/output (`en-IN`, graceful fallback), Hinglish support, shared-link group orders with per-participant diet/allergen guardrails and host-only close, and time-of-day/weather suggestions (`GET /api/suggestions/context` via cached Open-Meteo with offline fallback).
 
 ## Quick Start
 Requires Node.js 24+ (uses built-in `node:sqlite`, zero native addons).
@@ -51,7 +52,7 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 
 ## Verification & Scripts
 * `npm run typecheck` — strict TypeScript checks for both backend (`tsconfig.json`) and frontend (`web/tsconfig.json`).
-* `npm test` — runs `27/27` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, and agent route tests (`node:test`).
+* `npm test` — runs `30/30` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, and bonus-feature tests (`node:test`).
 * `npm run build` — compiles backend (`dist/`) and Tailwind React frontend (`web/dist/`).
 * `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (requires `OPENROUTER_API_KEY` in `.env`).
 

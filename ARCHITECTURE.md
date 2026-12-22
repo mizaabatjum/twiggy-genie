@@ -24,6 +24,8 @@ flowchart LR
 * `src/services/commerce.ts` & `src/routes/commerce.ts`: aggregate restaurant search (zero veg/jain N+1 queries), safe menu filtering, single-restaurant cart rules, atomic `BEGIN IMMEDIATE` order placement, time-driven order lifecycle simulator, cancellation, and SSE order streaming (`GET /api/orders/:id/stream`).
 * `src/mcp/server.ts`: stateless per-request `McpServer` + `StreamableHTTPServerTransport` exposing all 8 Zod-typed tools.
 * `src/agent/loop.ts`: OpenRouter-only multi-turn tool-calling loop over native `fetch()` (`AbortSignal.timeout(45_000)`) connecting to `/mcp` via `StreamableHTTPClientTransport`, with past-order memory (`G2`) and per-user `chat_history`.
+* `src/services/context.ts`: local meal-window detector (`breakfast`/`lunch`/`snacks`/`dinner`/`late-night`) and cached Open-Meteo weather cue (`2.5s` timeout, graceful `null` fallback).
+* `src/services/group-orders.ts` & `src/routes/group-orders.ts`: shared-link group orders (`group_orders`, `group_order_items`) enforcing open restaurant (`409`), single restaurant (`409`), per-participant diet/allergen rules (`422`), and host-only close (`403`).
 * `src/server.ts`: HTTP server wiring CORS, security headers (`nosniff`, `DENY`), `.env` auto-loading (`process.loadEnvFile`), `/mcp`, REST/SSE endpoints, and path-traversal-safe static hosting for `web/dist`.
 * `web/`: Tailwind CSS v4 Obsidian Black + Emerald Green ChatGPT-style React UI.
 * `evals/run.ts`: reproducible M6 end-to-end eval harness reading `data/intents.json`.
