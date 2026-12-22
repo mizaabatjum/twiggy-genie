@@ -66,6 +66,7 @@ interface OpenRouterResponse {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
+    cost?: number;
   };
   error?: {
     message?: string;
@@ -197,6 +198,36 @@ function parseToolArgs(raw: string): Record<string, unknown> {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchOpenRouterWithRetry(
+  url: string,
+  init: RequestInit,
+  maxRetries = 2
+): Promise<{ response: Response; payload: OpenRouterResponse }> {
+  let attempt = 0;
+  while (true) {
+    const response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(45_000)
+    });
+    const payload = (await response.json()) as OpenRouterResponse;
+    const retryable = response.status === 429 || response.status === 502;
+    if (!retryable || attempt >= maxRetries) {
+      return { response, payload };
+    }
+    const retryAfterSec = Number(response.headers.get('retry-after'));
+    const backoffMs =
+      Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(10_000, Math.round(retryAfterSec * 1000))
+        : Math.round(1000 * 2.5 ** attempt);
+    attempt++;
+    await sleep(backoffMs);
+  }
+}
+
 export async function runGenieAgent(params: {
   db: DatabaseSync;
   user: User;
@@ -229,6 +260,7 @@ export async function runGenieAgent(params: {
   const traces: ToolTraceEvent[] = [];
   let promptTokens = 0;
   let completionTokens = 0;
+  let reportedCostUsd: number | null = null;
 
   try {
     const { tools } = await mcpClient.listTools();
@@ -257,7 +289,7 @@ export async function runGenieAgent(params: {
     let finalReply = '';
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-      const response = await fetch(OPENROUTER_URL, {
+      const { response, payload } = await fetchOpenRouterWithRetry(OPENROUTER_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -271,11 +303,9 @@ export async function runGenieAgent(params: {
           tools: openRouterTools,
           tool_choice: 'auto',
           temperature: 0.2
-        }),
-        signal: AbortSignal.timeout(45_000)
+        })
       });
 
-      const payload = (await response.json()) as OpenRouterResponse;
       if (!response.ok) {
         const msg = payload.error?.message || `OpenRouter HTTP ${response.status}`;
         throw new Error(`OpenRouter request failed: ${msg}`);
@@ -283,6 +313,9 @@ export async function runGenieAgent(params: {
 
       promptTokens += payload.usage?.prompt_tokens ?? 0;
       completionTokens += payload.usage?.completion_tokens ?? 0;
+      if (typeof payload.usage?.cost === 'number' && Number.isFinite(payload.usage.cost) && payload.usage.cost >= 0) {
+        reportedCostUsd = (reportedCostUsd ?? 0) + payload.usage.cost;
+      }
 
       const assistantMsg = payload.choices?.[0]?.message;
       const toolCalls = assistantMsg?.tool_calls ?? [];
@@ -346,7 +379,10 @@ export async function runGenieAgent(params: {
       model,
       promptTokens,
       completionTokens,
-      estimatedCostUsd: estimateOpenRouterCostUsd(promptTokens, completionTokens, model)
+      estimatedCostUsd:
+        reportedCostUsd !== null
+          ? Math.round(reportedCostUsd * 1_000_000) / 1_000_000
+          : estimateOpenRouterCostUsd(promptTokens, completionTokens, model)
     };
   } finally {
     await mcpClient.close().catch(() => undefined);
