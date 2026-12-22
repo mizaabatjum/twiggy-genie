@@ -10,7 +10,7 @@ import { handleAuthRequest, readJsonBody, sendJson } from './auth/routes.js';
 import { handleCommerceRequest } from './routes/commerce.js';
 import { handleBonusRequest } from './routes/group-orders.js';
 import { handleMcpHttpRequest } from './mcp/server.js';
-import { clearChatHistory, getChatHistory, runGenieAgent } from './agent/loop.js';
+import { clearChatHistory, getChatHistory, resolveLlmConfig, runGenieAgent } from './agent/loop.js';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -142,9 +142,9 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
             return;
           }
 
-          if (!process.env.OPENROUTER_API_KEY?.trim()) {
+          if (!resolveLlmConfig()) {
             sendJson(res, 503, {
-              error: 'OPENROUTER_API_KEY is not configured on the server.',
+              error: 'No LLM API key configured. Set OPENROUTER_API_KEY or GEMINI_API_KEY on the server.',
               code: 'LLM_NOT_CONFIGURED'
             });
             return;

@@ -11,8 +11,59 @@ import {
 } from '../services/context.js';
 
 export const OPENROUTER_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.6-flash';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const GEMINI_OPENAI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const MAX_TOOL_STEPS = 8;
+
+export type LlmProvider = 'openrouter' | 'gemini';
+
+export interface ResolvedLlmConfig {
+  provider: LlmProvider;
+  apiKey: string;
+  model: string;
+  url: string;
+  headers: Record<string, string>;
+}
+
+export function resolveLlmConfig(): ResolvedLlmConfig | null {
+  const requested = process.env.LLM_PROVIDER?.trim().toLowerCase();
+  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+
+  const useGemini =
+    requested === 'gemini' || (requested !== 'openrouter' && !openrouterKey && Boolean(geminiKey));
+
+  if (useGemini) {
+    if (!geminiKey) return null;
+    const model = process.env.GEMINI_MODEL?.trim() || GEMINI_DEFAULT_MODEL;
+    return {
+      provider: 'gemini',
+      apiKey: geminiKey,
+      model,
+      url: GEMINI_OPENAI_URL,
+      headers: {
+        Authorization: `Bearer ${geminiKey}`,
+        'Content-Type': 'application/json'
+      }
+    };
+  }
+
+  if (!openrouterKey) return null;
+  const model = process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL;
+  return {
+    provider: 'openrouter',
+    apiKey: openrouterKey,
+    model,
+    url: OPENROUTER_URL,
+    headers: {
+      Authorization: `Bearer ${openrouterKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://twiggy-genie.local',
+      'X-Title': 'Twiggy Genie'
+    }
+  };
+}
 
 export interface ChatHistoryEntry {
   id: string;
@@ -250,13 +301,13 @@ export async function runGenieAgent(params: {
   callbacks?: AgentCallbacks;
   persistHistory?: boolean;
 }): Promise<AgentRunResult> {
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL;
-  if (!apiKey) {
+  const llm = resolveLlmConfig();
+  if (!llm) {
     throw new Error(
-      'OPENROUTER_API_KEY is not configured. Add it to .env (or your environment) to chat with Genie.'
+      'No LLM API key configured. Set OPENROUTER_API_KEY or GEMINI_API_KEY in .env to chat with Genie.'
     );
   }
+  const { model } = llm;
 
   const persist = params.persistHistory !== false;
   const history = persist ? getChatHistory(params.db, params.user.id, 12) : [];
@@ -307,14 +358,9 @@ export async function runGenieAgent(params: {
     let finalReply = '';
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-      const { response, payload } = await fetchOpenRouterWithRetry(OPENROUTER_URL, {
+      const { response, payload } = await fetchOpenRouterWithRetry(llm.url, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://twiggy-genie.local',
-          'X-Title': 'Twiggy Genie'
-        },
+        headers: llm.headers,
         body: JSON.stringify({
           model,
           messages,
@@ -325,8 +371,8 @@ export async function runGenieAgent(params: {
       });
 
       if (!response.ok) {
-        const msg = payload.error?.message || `OpenRouter HTTP ${response.status}`;
-        throw new Error(`OpenRouter request failed: ${msg}`);
+        const msg = payload.error?.message || `${llm.provider} HTTP ${response.status}`;
+        throw new Error(`${llm.provider} request failed: ${msg}`);
       }
 
       promptTokens += payload.usage?.prompt_tokens ?? 0;

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { initSchema } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createTwiggyServer } from '../src/server.js';
-import { OPENROUTER_DEFAULT_MODEL, runGenieAgent } from '../src/agent/loop.js';
+import { resolveLlmConfig, runGenieAgent } from '../src/agent/loop.js';
 import { viewCart } from '../src/services/commerce.js';
 import { checkDietCompatibility, findAllergenViolations } from '../src/services/guardrails.js';
 import type { Diet, User } from '../src/types.js';
@@ -32,9 +32,10 @@ function loadEnvIfPresent(): void {
 async function runEvals(): Promise<void> {
   loadEnvIfPresent();
 
-  if (!process.env.OPENROUTER_API_KEY?.trim()) {
+  const llm = resolveLlmConfig();
+  if (!llm) {
     console.error(
-      'OPENROUTER_API_KEY is not set. Add it to .env (or export it) before running live M6 evals.'
+      'No LLM API key is set. Add OPENROUTER_API_KEY or GEMINI_API_KEY to .env before running live M6 evals.'
     );
     process.exit(1);
   }
@@ -59,7 +60,7 @@ async function runEvals(): Promise<void> {
   const { port } = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  const model = process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL;
+  const model = `${llm.provider}:${llm.model}`;
   let passed = 0;
   let violations = 0;
   let totalToolCalls = 0;
