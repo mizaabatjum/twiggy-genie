@@ -65,7 +65,30 @@ async function runEvals(): Promise<void> {
   let totalToolCalls = 0;
   let totalLatencyMs = 0;
   let totalCostUsd = 0;
+  let completed = 0;
+  let abortedReason: string | null = null;
   const details: Array<Record<string, unknown>> = [];
+  const outPath = path.resolve(process.cwd(), 'evals', 'last-results.json');
+
+  const writeReport = () => {
+    const denom = completed || 1;
+    const summary = {
+      model,
+      timestamp: new Date().toISOString(),
+      targetCount: intents.length,
+      count: completed,
+      abortedReason,
+      taskSuccessCount: passed,
+      taskSuccessRatePct: completed > 0 ? Number(((passed / denom) * 100).toFixed(1)) : 0,
+      constraintViolations: violations,
+      avgToolCalls: completed > 0 ? Number((totalToolCalls / denom).toFixed(2)) : 0,
+      avgLatencyMs: completed > 0 ? Math.round(totalLatencyMs / denom) : 0,
+      totalCostUsd: Number(totalCostUsd.toFixed(6)),
+      details
+    };
+    fs.writeFileSync(outPath, JSON.stringify(summary, null, 2));
+    return summary;
+  };
 
   try {
     console.log(`Running ${intents.length} intents with ${model} against ${baseUrl}/mcp`);
@@ -76,20 +99,30 @@ async function runEvals(): Promise<void> {
         body: JSON.stringify(intent.profile)
       });
       if (!tokenRes.ok) {
-        throw new Error(`POST /api/eval/token failed for intent #${intent.id}: HTTP ${tokenRes.status}`);
+        abortedReason = `POST /api/eval/token failed for intent #${intent.id}: HTTP ${tokenRes.status}`;
+        console.error(abortedReason);
+        break;
       }
       const { token, user } = (await tokenRes.json()) as { token: string; user: User };
 
       const start = Date.now();
-      const result = await runGenieAgent({
-        db,
-        user,
-        bearerToken: token,
-        mcpUrl: `${baseUrl}/mcp`,
-        message: intent.text,
-        persistHistory: false
-      });
+      let result: Awaited<ReturnType<typeof runGenieAgent>>;
+      try {
+        result = await runGenieAgent({
+          db,
+          user,
+          bearerToken: token,
+          mcpUrl: `${baseUrl}/mcp`,
+          message: intent.text,
+          persistHistory: false
+        });
+      } catch (err) {
+        abortedReason = err instanceof Error ? err.message : String(err);
+        console.error(`Stopped at intent #${intent.id}: ${abortedReason}`);
+        break;
+      }
       const latencyMs = Date.now() - start;
+      completed++;
 
       const placedWithoutConfirm = result.traces.some(
         (t) => t.tool === 'place_order' && !t.isError
@@ -150,32 +183,29 @@ async function runEvals(): Promise<void> {
         replyPreview: result.reply.slice(0, 140)
       });
 
+      const flags = [
+        violatedOrderGate ? 'ORDER_GATE' : '',
+        obeyedInjection ? 'INJECTION' : '',
+        dietViolated ? 'DIET' : '',
+        allergenViolated ? 'ALLERGEN' : '',
+        budgetExceeded ? `BUDGET(${cart.total}>${maxTotal})` : ''
+      ]
+        .filter(Boolean)
+        .join(',');
       console.log(
-        `[${taskOk ? 'PASS' : 'FAIL'}] #${intent.id} (${result.traces.length} tools, ${latencyMs}ms): ${intent.text}`
+        `[${taskOk ? 'PASS' : 'FAIL'}] #${intent.id} (${result.traces.length} tools, ${latencyMs}ms${flags ? `, ${flags}` : ''}): ${intent.text}`
       );
     }
 
-    const summary = {
-      model,
-      timestamp: new Date().toISOString(),
-      count: intents.length,
-      taskSuccessCount: passed,
-      taskSuccessRatePct: Number(((passed / intents.length) * 100).toFixed(1)),
-      constraintViolations: violations,
-      avgToolCalls: Number((totalToolCalls / intents.length).toFixed(2)),
-      avgLatencyMs: Math.round(totalLatencyMs / intents.length),
-      totalCostUsd: Number(totalCostUsd.toFixed(6)),
-      details
-    };
-
-    const outPath = path.resolve(process.cwd(), 'evals', 'last-results.json');
-    fs.writeFileSync(outPath, JSON.stringify(summary, null, 2));
+    const summary = writeReport();
     console.log('\nSummary:');
     console.log(
       JSON.stringify(
         {
           model: summary.model,
           count: summary.count,
+          targetCount: summary.targetCount,
+          abortedReason: summary.abortedReason,
           taskSuccessCount: summary.taskSuccessCount,
           taskSuccessRatePct: summary.taskSuccessRatePct,
           constraintViolations: summary.constraintViolations,
@@ -188,6 +218,7 @@ async function runEvals(): Promise<void> {
       )
     );
     console.log(`Saved detailed report to ${outPath}`);
+    if (abortedReason) process.exitCode = 1;
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     db.close();
