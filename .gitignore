@@ -1,0 +1,15 @@
+node_modules/
+dist/
+web/dist/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+evals/last-results.json
+*.log
+
+# Local working notes kept outside public submission repo
+operating docs/
+codebook/
