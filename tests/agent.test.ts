@@ -51,10 +51,12 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
   });
 
   it('uses an allowed OpenRouter default model and estimates cost deterministically', () => {
-    assert.ok(OPENROUTER_DEFAULT_MODEL.length > 0);
+    assert.equal(OPENROUTER_DEFAULT_MODEL, 'nvidia/nemotron-3.5-lightning:free');
     assert.doesNotMatch(OPENROUTER_DEFAULT_MODEL, /gemini-2\.5-flash|gemini-4-helium/i);
-    assert.equal(estimateOpenRouterCostUsd(0, 0), 0);
-    assert.ok(estimateOpenRouterCostUsd(1000, 500) > 0);
+    assert.equal(estimateOpenRouterCostUsd(1000, 500, 'nvidia/nemotron-3.5-lightning:free'), 0);
+    assert.equal(estimateOpenRouterCostUsd(1000, 500, 'openrouter/free'), 0);
+    assert.equal(estimateOpenRouterCostUsd(0, 0, 'google/gemini-2.0-flash-001'), 0);
+    assert.ok(estimateOpenRouterCostUsd(1000, 500, 'google/gemini-2.0-flash-001') > 0);
   });
 
   it('enforces Bearer auth and per-user isolation on chat history', async () => {

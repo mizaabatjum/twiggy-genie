@@ -67,5 +67,5 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 
 ## Deployment Checklist
 * Deploy as a single Node 24+ service (`npm run build && npm start`) behind HTTPS (Railway, Render, or Fly.io).
-* Set `PORT`, `DB_PATH`, `OPENROUTER_API_KEY`, and optionally `OPENROUTER_MODEL` (default `google/gemini-2.0-flash-001`) as server environment variables.
+* Set `PORT`, `DB_PATH`, `OPENROUTER_API_KEY`, and optionally `OPENROUTER_MODEL` (default `nvidia/nemotron-3.5-lightning:free`) as server environment variables.
 * Confirm `GET /api/health` returns `120` restaurants and `3000` dishes, `POST /mcp` rejects unauthenticated requests with `401`, and `POST /api/eval/token` issues isolated Bearer tokens.

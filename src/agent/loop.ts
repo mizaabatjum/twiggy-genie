@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { ToolTraceEvent, User } from '../types.js';
 
-export const OPENROUTER_DEFAULT_MODEL = 'google/gemini-2.0-flash-001';
+export const OPENROUTER_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const MAX_TOOL_STEPS = 8;
 
@@ -72,8 +72,13 @@ interface OpenRouterResponse {
   };
 }
 
-export function estimateOpenRouterCostUsd(promptTokens: number, completionTokens: number): number {
-  // Approximate blended rate for gemini-2.0-flash-001 ($0.10 / 1M in, $0.40 / 1M out)
+export function estimateOpenRouterCostUsd(
+  promptTokens: number,
+  completionTokens: number,
+  model = OPENROUTER_DEFAULT_MODEL
+): number {
+  if (model === 'openrouter/free' || model.endsWith(':free')) return 0;
+  // Approximate blended rate for paid flash-tier models ($0.10 / 1M in, $0.40 / 1M out)
   const cost = (promptTokens / 1_000_000) * 0.1 + (completionTokens / 1_000_000) * 0.4;
   return Math.round(cost * 1_000_000) / 1_000_000;
 }
@@ -341,7 +346,7 @@ export async function runGenieAgent(params: {
       model,
       promptTokens,
       completionTokens,
-      estimatedCostUsd: estimateOpenRouterCostUsd(promptTokens, completionTokens)
+      estimatedCostUsd: estimateOpenRouterCostUsd(promptTokens, completionTokens, model)
     };
   } finally {
     await mcpClient.close().catch(() => undefined);
