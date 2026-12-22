@@ -32,6 +32,49 @@ function applyCorsHeaders(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  );
+}
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createRateLimiter(maxEntries = 5_000) {
+  const buckets = new Map<string, RateLimitBucket>();
+
+  return function check(
+    key: string,
+    maxRequests: number,
+    windowMs = 60_000
+  ): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    if (buckets.size > maxEntries) {
+      for (const [k, v] of buckets) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+      if (buckets.size > maxEntries) buckets.clear();
+    }
+
+    const current = buckets.get(key);
+    if (!current || current.resetAt <= now) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      return { allowed: true, retryAfterSec: 0 };
+    }
+
+    if (current.count >= maxRequests) {
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil((current.resetAt - now) / 1000))
+      };
+    }
+
+    current.count += 1;
+    return { allowed: true, retryAfterSec: 0 };
+  };
 }
 
 function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: string): boolean {
@@ -75,6 +118,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
   }
 
   const webDistDir = path.resolve(process.cwd(), 'web', 'dist');
+  const checkRateLimit = createRateLimiter();
 
   const server = http.createServer((req, res) => {
     applyCorsHeaders(res);
@@ -87,6 +131,29 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
     }
 
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const clientIp = req.socket.remoteAddress ?? 'unknown';
+
+    if (method === 'POST') {
+      const isAuthRoute =
+        url.pathname === '/api/auth/login' ||
+        url.pathname === '/api/auth/signup' ||
+        url.pathname === '/api/eval/token';
+      const isChatRoute = url.pathname === '/api/chat';
+
+      if (isAuthRoute || isChatRoute) {
+        const limit = isChatRoute
+          ? checkRateLimit(`chat:${clientIp}`, 30, 60_000)
+          : checkRateLimit(`auth:${clientIp}`, 60, 60_000);
+        if (!limit.allowed) {
+          res.setHeader('Retry-After', String(limit.retryAfterSec));
+          sendJson(res, 429, {
+            error: 'Too many requests, please retry later',
+            code: 'RATE_LIMITED'
+          });
+          return;
+        }
+      }
+    }
 
     (async () => {
       if (url.pathname === '/mcp') {

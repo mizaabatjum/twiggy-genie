@@ -131,4 +131,33 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     const body = (await missingKey.json()) as { code: string };
     assert.equal(body.code, 'LLM_NOT_CONFIGURED');
   });
+
+  it('sets Content-Security-Policy header and enforces /api/chat rate limiting', async () => {
+    const health = await fetch(`${baseUrl}/api/health`);
+    const csp = health.headers.get('content-security-policy');
+    assert.ok(csp && csp.includes("default-src 'self'"), 'Expected CSP header');
+    assert.equal(health.headers.get('x-frame-options'), 'DENY');
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+
+    const a = await mintEvalToken();
+    let hitRateLimit = false;
+    for (let i = 0; i < 35; i += 1) {
+      const res = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${a.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ message: 'hi' })
+      });
+      if (res.status === 429) {
+        hitRateLimit = true;
+        assert.ok(res.headers.get('retry-after'), 'Expected Retry-After header');
+        const errBody = (await res.json()) as { code: string };
+        assert.equal(errBody.code, 'RATE_LIMITED');
+        break;
+      }
+    }
+    assert.equal(hitRateLimit, true, 'Expected /api/chat rate limit after 30 requests');
+  });
 });
