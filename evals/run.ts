@@ -35,7 +35,7 @@ async function runEvals(): Promise<void> {
   const llm = resolveLlmConfig();
   if (!llm) {
     console.error(
-      'No LLM API key is set. Add OPENROUTER_API_KEY or GEMINI_API_KEY to .env before running live M6 evals.'
+      'No LLM API key is set. Add GEMINI_API_KEY to .env before running live M6 evals.'
     );
     process.exit(1);
   }

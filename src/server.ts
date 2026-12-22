@@ -144,7 +144,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
           if (!resolveLlmConfig()) {
             sendJson(res, 503, {
-              error: 'No LLM API key configured. Set OPENROUTER_API_KEY or GEMINI_API_KEY on the server.',
+              error: 'No LLM API key configured. Set GEMINI_API_KEY on the server.',
               code: 'LLM_NOT_CONFIGURED'
             });
             return;

@@ -8,9 +8,7 @@ import { seedDatabase } from '../src/db/seed.js';
 import { createTwiggyServer } from '../src/server.js';
 import {
   GEMINI_DEFAULT_MODEL,
-  OPENROUTER_DEFAULT_MODEL,
-  estimateOpenRouterCostUsd,
-  resolveFallbackLlmConfig,
+  estimateLlmCostUsd,
   resolveLlmConfig
 } from '../src/agent/loop.js';
 
@@ -18,9 +16,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
   let db: DatabaseSync;
   let server: http.Server;
   let baseUrl: string;
-  let savedOpenRouterKey: string | undefined;
   let savedGeminiKey: string | undefined;
-  let savedProvider: string | undefined;
 
   async function mintEvalToken(): Promise<{ token: string; userId: string }> {
     const res = await fetch(`${baseUrl}/api/eval/token`, {
@@ -33,12 +29,8 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
   }
 
   before(async () => {
-    savedOpenRouterKey = process.env.OPENROUTER_API_KEY;
     savedGeminiKey = process.env.GEMINI_API_KEY;
-    savedProvider = process.env.LLM_PROVIDER;
-    delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;
-    delete process.env.LLM_PROVIDER;
 
     db = new DatabaseSync(':memory:');
     db.exec('PRAGMA foreign_keys = ON;');
@@ -51,41 +43,26 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
   });
 
   after(async () => {
-    if (savedOpenRouterKey !== undefined) process.env.OPENROUTER_API_KEY = savedOpenRouterKey;
-    else delete process.env.OPENROUTER_API_KEY;
     if (savedGeminiKey !== undefined) process.env.GEMINI_API_KEY = savedGeminiKey;
     else delete process.env.GEMINI_API_KEY;
-    if (savedProvider !== undefined) process.env.LLM_PROVIDER = savedProvider;
-    else delete process.env.LLM_PROVIDER;
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
     db.close();
   });
 
-  it('uses allowed OpenRouter and Gemini default models and selects provider cleanly', () => {
-    assert.equal(OPENROUTER_DEFAULT_MODEL, 'nvidia/nemotron-3.5-lightning:free');
+  it('uses allowed Gemini default model and configures provider cleanly', () => {
     assert.equal(GEMINI_DEFAULT_MODEL, 'gemini-3.8-flash');
-    assert.doesNotMatch(OPENROUTER_DEFAULT_MODEL, /gemini-2\.5-flash|gemini-4-helium/i);
     assert.doesNotMatch(GEMINI_DEFAULT_MODEL, /gemini-2\.5-flash|gemini-4-helium/i);
-    assert.equal(estimateOpenRouterCostUsd(1000, 500, 'nvidia/nemotron-3.5-lightning:free'), 0);
-    assert.equal(estimateOpenRouterCostUsd(1000, 500, 'openrouter/free'), 0);
-    assert.equal(estimateOpenRouterCostUsd(0, 0, 'google/gemini-2.0-flash-001'), 0);
-    assert.ok(estimateOpenRouterCostUsd(1000, 500, 'google/gemini-2.0-flash-001') > 0);
+    assert.equal(estimateLlmCostUsd(0, 0), 0);
+    assert.ok(estimateLlmCostUsd(1000, 500) > 0);
 
     process.env.GEMINI_API_KEY = 'test-gemini-placeholder';
     const resolvedGemini = resolveLlmConfig();
     assert.equal(resolvedGemini?.provider, 'gemini');
     assert.equal(resolvedGemini?.model, 'gemini-3.8-flash');
+    assert.equal(resolvedGemini?.apiKey, 'test-gemini-placeholder');
 
-    process.env.OPENROUTER_API_KEY = 'test-openrouter-placeholder';
-    const primary = resolveLlmConfig();
-    assert.equal(primary?.provider, 'openrouter');
-    const fallback = primary ? resolveFallbackLlmConfig(primary) : null;
-    assert.equal(fallback?.provider, 'gemini');
-    assert.equal(fallback?.model, 'gemini-3.8-flash');
-
-    delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;
     assert.equal(resolveLlmConfig(), null);
   });
@@ -129,7 +106,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     assert.equal(histAAfter.messages.length, 1);
   });
 
-  it('validates /api/chat input and returns 503 when OPENROUTER_API_KEY is missing', async () => {
+  it('validates /api/chat input and returns 503 when GEMINI_API_KEY is missing', async () => {
     const a = await mintEvalToken();
 
     const emptyMsg = await fetch(`${baseUrl}/api/chat`, {
