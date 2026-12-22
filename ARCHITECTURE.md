@@ -6,7 +6,7 @@ Single-process TypeScript server (`Node.js 24+`, built-in `node:sqlite`, zero na
 ```mermaid
 flowchart LR
   Client["External MCP Client\n(Claude / Cursor / Inspector)"] -->|"Bearer token"| MCP["ALL /mcp\nStateless Streamable HTTP"]
-  Browser["Twiggy Genie Web UI\n(Tailwind CSS v4 + React)"] -->|"POST /api/chat (SSE)"| Agent["Genie Agent\n(OpenRouter fetch)"]
+  Browser["Twiggy Genie Web UI\n(Tailwind CSS v4 + React)"] -->|"POST /api/chat (SSE)"| Agent["Genie Agent\n(Gemini 3.8 Flash)"]
   Agent -->|"Same /mcp endpoint"| MCP
   Browser -->|"REST + SSE"| API["Auth & Commerce Routes"]
   MCP --> Commerce["src/services/commerce.ts"]
@@ -23,7 +23,7 @@ flowchart LR
 * `src/services/guardrails.ts`: pure deterministic rules (`GuardrailError` with semantic `409`/`422`/`428` status codes), diet matrix, allergen overlap (`egg` as both `veg_type` and allergen), closed-restaurant check, `>₹2,000` flag, prompt-injection sanitizer + passive-data wrapper, Haversine distance/ETA, and SHA-256 `cart_hash`.
 * `src/services/commerce.ts` & `src/routes/commerce.ts`: aggregate restaurant search (zero veg/jain N+1 queries), safe menu filtering, single-restaurant cart rules, atomic `BEGIN IMMEDIATE` order placement, time-driven order lifecycle simulator, cancellation, and SSE order streaming (`GET /api/orders/:id/stream`).
 * `src/mcp/server.ts`: stateless per-request `McpServer` + `StreamableHTTPServerTransport` exposing all 8 Zod-typed tools.
-* `src/agent/loop.ts`: OpenRouter-only multi-turn tool-calling loop over native `fetch()` (`AbortSignal.timeout(45_000)`) connecting to `/mcp` via `StreamableHTTPClientTransport`, with past-order memory (`G2`) and per-user `chat_history`.
+* `src/agent/loop.ts`: Gemini 3.8 Flash multi-turn tool-calling loop over native `fetch()` (`AbortSignal.timeout(45_000)`) connecting to `/mcp` via `StreamableHTTPClientTransport`, with past-order memory (`G2`) and per-user `chat_history`.
 * `src/services/context.ts`: local meal-window detector (`breakfast`/`lunch`/`snacks`/`dinner`/`late-night`) and cached Open-Meteo weather cue (`2.5s` timeout, graceful `null` fallback).
 * `src/services/group-orders.ts` & `src/routes/group-orders.ts`: shared-link group orders (`group_orders`, `group_order_items`) enforcing open restaurant (`409`), single restaurant (`409`), per-participant diet/allergen rules (`422`), and host-only close (`403`).
 * `src/server.ts`: HTTP server wiring CORS, security headers (`nosniff`, `DENY`), `.env` auto-loading (`process.loadEnvFile`), `/mcp`, REST/SSE endpoints, and path-traversal-safe static hosting for `web/dist`.

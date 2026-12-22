@@ -123,8 +123,8 @@ const QUICK_PROMPTS = [
 ];
 
 function formatErrorCopy(raw: string): string {
-  if (/OPENROUTER_API_KEY/i.test(raw)) {
-    return 'Live AI chat is not configured yet. Add OPENROUTER_API_KEY to your .env file and restart the server to chat with Genie.';
+  if (/GEMINI_API_KEY/i.test(raw)) {
+    return 'Live AI chat is not configured yet. Add GEMINI_API_KEY to your .env file and restart the server to chat with Genie.';
   }
   return raw;
 }

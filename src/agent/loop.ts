@@ -11,7 +11,6 @@ import {
 } from '../services/context.js';
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
-export const OPENROUTER_DEFAULT_MODEL = GEMINI_DEFAULT_MODEL; // Backward-compatible alias
 const GEMINI_OPENAI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const MAX_TOOL_STEPS = 8;
 
@@ -120,7 +119,6 @@ export function estimateLlmCostUsd(
   return Math.round(cost * 1_000_000) / 1_000_000;
 }
 
-export const estimateOpenRouterCostUsd = estimateLlmCostUsd;
 
 export function getChatHistory(db: DatabaseSync, userId: string, limit = 40): ChatHistoryEntry[] {
   const rows = db
