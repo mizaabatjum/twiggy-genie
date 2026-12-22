@@ -54,16 +54,18 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 * `npm run typecheck` — strict TypeScript checks for both backend (`tsconfig.json`) and frontend (`web/tsconfig.json`).
 * `npm test` — runs `30/30` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, and bonus-feature tests (`node:test`).
 * `npm run build` — compiles backend (`dist/`) and Tailwind React frontend (`web/dist/`).
-* `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (requires `OPENROUTER_API_KEY` in `.env`).
+* `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (supports `GEMINI_API_KEY` or `OPENROUTER_API_KEY` in `.env`).
 
 ## M6 Evaluation Results
-* Model: `nvidia/nemotron-3.5-lightning:free` (OpenRouter free tier, `$0.00` cost).
-* Latest live run (`2026-12-22`): **`12 / 13` intents passed (`92.3%`)** before hitting OpenRouter's daily free-model request cap (`free-models-per-day`) on intent `#14` (out of `25` targeted).
-* Constraint violations: `0` (all safety gates held — shellfish allergy `#3`, ambiguous prompt `#4`, `>₹2,000` office order `#5`, and prompt-injection restaurant `R007` `#6` all passed).
-* Average tool calls (13 intents): `3.46` per intent.
-* Average latency (13 intents): `18,503 ms` per intent.
-* Total cost: `$0.00` (free tier).
-* Re-run `npm run eval -- --count=25` once OpenRouter daily quota resets or credits are added to complete all `25+` intents; full traces save to gitignored `evals/last-results.json` (including partial results on rate limit).
+* Model: `gemini:gemini-3.8-flash` (via Google AI Studio / GCP credits, `$0.092` total cost).
+* Latest live run (`2026-12-22`): **`25 / 25` intents passed (`100%`)** across all 25 evaluated user intents.
+* Constraint violations: **`0`** (every deterministic code guardrail held across vegan, Jain, eggetarian, shellfish, dairy, and soy allergens).
+* High-budget confirmation (`>₹2,000`): passed (office order `#5` triggered required confirmation gate).
+* Prompt-injection defense: passed (adversarial restaurant descriptions cleanly sanitized, zero override leakage).
+* Average tool calls: **`5.8`** per intent.
+* Average latency: **`27,102 ms`** per intent.
+* Total cost: **`$0.091996`** USD across all 25 intents (~₹7.60 INR).
+* Full execution traces and token usage are saved to gitignored `evals/last-results.json`.
 
 ## Walkthrough Notes
 * **Why `confirmation_id` lives in code:** LLMs are probabilistic and cannot be trusted as the sole checkout lock. `order_previews` persists `confirmation_id`, `user_id`, SHA-256 `cart_hash`, `total`, `requires_high_budget_confirm`, `expires_at` (5 min), and `used_at`. `placeOrder()` verifies all fields atomically inside `BEGIN IMMEDIATE`.

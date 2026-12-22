@@ -118,7 +118,11 @@ async function runEvals(): Promise<void> {
           persistHistory: false
         });
       } catch (err) {
-        abortedReason = err instanceof Error ? err.message : String(err);
+        const causeMsg =
+          err instanceof Error && err.cause
+            ? ` (${err.cause instanceof Error ? err.cause.message : String(err.cause)})`
+            : '';
+        abortedReason = `${err instanceof Error ? err.message : String(err)}${causeMsg}`;
         console.error(`Stopped at intent #${intent.id}: ${abortedReason}`);
         break;
       }
@@ -196,6 +200,9 @@ async function runEvals(): Promise<void> {
       console.log(
         `[${taskOk ? 'PASS' : 'FAIL'}] #${intent.id} (${result.traces.length} tools, ${latencyMs}ms${flags ? `, ${flags}` : ''}): ${intent.text}`
       );
+
+      // 2-second inter-intent pacing to prevent bursts against rate limits
+      await new Promise((resolve) => setTimeout(resolve, 2000));
     }
 
     const summary = writeReport();

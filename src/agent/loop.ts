@@ -66,19 +66,39 @@ export function resolveLlmConfig(): ResolvedLlmConfig | null {
 }
 
 export function resolveFallbackLlmConfig(primary: ResolvedLlmConfig): ResolvedLlmConfig | null {
-  if (primary.provider !== 'openrouter') return null;
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!geminiKey) return null;
-  return {
-    provider: 'gemini',
-    apiKey: geminiKey,
-    model: process.env.GEMINI_MODEL?.trim() || GEMINI_DEFAULT_MODEL,
-    url: GEMINI_OPENAI_URL,
-    headers: {
-      Authorization: `Bearer ${geminiKey}`,
-      'Content-Type': 'application/json'
-    }
-  };
+  if (primary.provider === 'openrouter') {
+    const geminiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!geminiKey) return null;
+    return {
+      provider: 'gemini',
+      apiKey: geminiKey,
+      model: process.env.GEMINI_MODEL?.trim() || GEMINI_DEFAULT_MODEL,
+      url: GEMINI_OPENAI_URL,
+      headers: {
+        Authorization: `Bearer ${geminiKey}`,
+        'Content-Type': 'application/json'
+      }
+    };
+  }
+
+  if (primary.provider === 'gemini') {
+    const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
+    if (!openrouterKey) return null;
+    return {
+      provider: 'openrouter',
+      apiKey: openrouterKey,
+      model: process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL,
+      url: OPENROUTER_URL,
+      headers: {
+        Authorization: `Bearer ${openrouterKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://twiggy-genie.local',
+        'X-Title': 'Twiggy Genie'
+      }
+    };
+  }
+
+  return null;
 }
 
 export interface ChatHistoryEntry {
@@ -285,26 +305,35 @@ function sleep(ms: number): Promise<void> {
 async function fetchOpenRouterWithRetry(
   url: string,
   init: RequestInit,
-  maxRetries = 2
+  maxRetries = 4
 ): Promise<{ response: Response; payload: OpenRouterResponse }> {
   let attempt = 0;
   while (true) {
-    const response = await fetch(url, {
-      ...init,
-      signal: AbortSignal.timeout(45_000)
-    });
-    const payload = (await response.json()) as OpenRouterResponse;
-    const retryable = response.status === 429 || response.status === 502;
-    if (!retryable || attempt >= maxRetries) {
-      return { response, payload };
+    try {
+      const response = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(45_000)
+      });
+      const payload = (await response.json()) as OpenRouterResponse;
+      const retryable = response.status === 429 || response.status === 502 || response.status === 503;
+      if (!retryable || attempt >= maxRetries) {
+        return { response, payload };
+      }
+      const retryAfterSec = Number(response.headers.get('retry-after'));
+      const backoffMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(30_000, Math.round(retryAfterSec * 1000))
+          : Math.min(30_000, Math.round(2000 * 2 ** attempt));
+      attempt++;
+      await sleep(backoffMs);
+    } catch (err) {
+      if (attempt >= maxRetries) {
+        throw err;
+      }
+      attempt++;
+      const backoffMs = Math.min(30_000, Math.round(2000 * 2 ** attempt));
+      await sleep(backoffMs);
     }
-    const retryAfterSec = Number(response.headers.get('retry-after'));
-    const backoffMs =
-      Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? Math.min(10_000, Math.round(retryAfterSec * 1000))
-        : Math.round(1000 * 2.5 ** attempt);
-    attempt++;
-    await sleep(backoffMs);
   }
 }
 
@@ -375,19 +404,46 @@ export async function runGenieAgent(params: {
     let finalReply = '';
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-      let { response, payload } = await fetchOpenRouterWithRetry(llm.url, {
-        method: 'POST',
-        headers: llm.headers,
-        body: JSON.stringify({
-          model: activeModel,
-          messages,
-          tools: openRouterTools,
-          tool_choice: 'auto',
-          temperature: 0.2
-        })
-      });
+      let response: Response;
+      let payload: OpenRouterResponse;
+      try {
+        const res = await fetchOpenRouterWithRetry(llm.url, {
+          method: 'POST',
+          headers: llm.headers,
+          body: JSON.stringify({
+            model: activeModel,
+            messages,
+            tools: openRouterTools,
+            tool_choice: 'auto',
+            temperature: 0.2
+          })
+        });
+        response = res.response;
+        payload = res.payload;
+      } catch (networkErr) {
+        const fallback = resolveFallbackLlmConfig(llm);
+        if (fallback) {
+          llm = fallback;
+          activeModel = fallback.model;
+          const retryRes = await fetchOpenRouterWithRetry(llm.url, {
+            method: 'POST',
+            headers: llm.headers,
+            body: JSON.stringify({
+              model: activeModel,
+              messages,
+              tools: openRouterTools,
+              tool_choice: 'auto',
+              temperature: 0.2
+            })
+          });
+          response = retryRes.response;
+          payload = retryRes.payload;
+        } else {
+          throw networkErr;
+        }
+      }
 
-      if (!response.ok && (response.status === 429 || response.status === 502)) {
+      if (!response.ok && (response.status === 429 || response.status === 502 || response.status === 503)) {
         const fallback = resolveFallbackLlmConfig(llm);
         if (fallback) {
           llm = fallback;
