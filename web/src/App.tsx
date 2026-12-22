@@ -121,7 +121,7 @@ export default function App() {
   const [highBudgetConfirmed, setHighBudgetConfirmed] = useState(false);
   const [sideError, setSideError] = useState('');
   const [showProfile, setShowProfile] = useState(false);
-  const [showRail, setShowRail] = useState(true);
+  const [showRail, setShowRail] = useState(false);
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
   const [profileAllergens, setProfileAllergens] = useState('');
@@ -146,11 +146,19 @@ export default function App() {
       fetch('/api/cart', { headers: authHeaders(t) }),
       fetch('/api/orders', { headers: authHeaders(t) })
     ]);
-    if (cRes.ok) setCart((await cRes.json()) as CartSummary);
+    let hasActivity = false;
+    if (cRes.ok) {
+      const nextCart = (await cRes.json()) as CartSummary;
+      setCart(nextCart);
+      if (nextCart.itemCount > 0) hasActivity = true;
+    }
     if (oRes.ok) {
       const oData = (await oRes.json()) as { orders?: OrderRecord[] };
-      setOrders(oData.orders ?? []);
+      const nextOrders = oData.orders ?? [];
+      setOrders(nextOrders);
+      if (nextOrders.length > 0) hasActivity = true;
     }
+    if (hasActivity) setShowRail(true);
   };
 
   const loadWorkspace = async (t: string) => {
@@ -170,11 +178,14 @@ export default function App() {
       const pData = (await pRes.json()) as { user: User };
       setUser(pData.user);
       syncProfileForm(pData.user);
-      setCart((await cRes.json()) as CartSummary);
+      const nextCart = (await cRes.json()) as CartSummary;
+      setCart(nextCart);
       const oData = (await oRes.json()) as { orders?: OrderRecord[] };
-      setOrders(oData.orders ?? []);
+      const nextOrders = oData.orders ?? [];
+      setOrders(nextOrders);
       const hData = (await hRes.json()) as { messages?: ChatMessage[] };
       setMessages(hData.messages ?? []);
+      setShowRail(nextCart.itemCount > 0 || nextOrders.length > 0);
     } catch {
       setSideError('Failed to reach backend server.');
     }
@@ -189,6 +200,15 @@ export default function App() {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, streaming]);
+
+  useEffect(() => {
+    if (!showProfile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowProfile(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showProfile]);
 
   const activeOrderId = orders.find(
     (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
@@ -259,6 +279,8 @@ export default function App() {
     setCart(null);
     setOrders([]);
     setPreview(null);
+    setShowRail(false);
+    setShowProfile(false);
     setSideError('');
   };
 
@@ -462,20 +484,18 @@ export default function App() {
       <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4">
         <form
           onSubmit={submitAuth}
-          className="w-full max-w-md bg-[#0d0d11] border border-zinc-800/90 rounded-2xl p-6 sm:p-8 shadow-2xl"
+          className="w-full max-w-md bg-[#0d0d11] border border-zinc-800/80 rounded-2xl p-8"
         >
-          <div className="mb-2">
-            <h1 className="text-2xl font-extrabold tracking-tighter">
-              <span className="text-zinc-100">twiggy</span>
-              <span className="text-emerald-400 ml-1">genie</span>
-            </h1>
-          </div>
+          <h1 className="text-2xl font-extrabold tracking-tighter mb-2">
+            <span className="text-zinc-100">twiggy</span>
+            <span className="text-emerald-400 ml-1">genie</span>
+          </h1>
           <p className="text-sm text-zinc-400 mb-6">
             Order food safely over MCP with code-enforced guardrails.
           </p>
 
           {authError && (
-            <div className="mb-4 rounded-xl border border-red-500/40 bg-red-950/35 px-3 py-2 text-sm text-red-200">
+            <div className="mb-4 rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
               {authError}
             </div>
           )}
@@ -488,7 +508,7 @@ export default function App() {
                 onChange={(e) => setEmail(e.target.value)}
                 type="email"
                 required
-                className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
 
@@ -499,7 +519,7 @@ export default function App() {
                 onChange={(e) => setPassword(e.target.value)}
                 type="password"
                 required
-                className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
 
@@ -511,7 +531,7 @@ export default function App() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -520,7 +540,7 @@ export default function App() {
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
                     >
                       {CITIES.map((c) => (
                         <option key={c} value={c}>
@@ -534,7 +554,7 @@ export default function App() {
                     <select
                       value={diet}
                       onChange={(e) => setDiet(e.target.value as Diet)}
-                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
                     >
                       {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
                         <option key={d} value={d}>
@@ -553,7 +573,7 @@ export default function App() {
                       value={allergensInput}
                       onChange={(e) => setAllergensInput(e.target.value)}
                       placeholder="peanut, dairy"
-                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -565,7 +585,7 @@ export default function App() {
                       onChange={(e) => setBudget(e.target.value)}
                       type="number"
                       min="1"
-                      className="w-full h-11 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -576,14 +596,14 @@ export default function App() {
           <div className="mt-6 flex flex-col sm:flex-row gap-2">
             <button
               type="submit"
-              className="h-11 flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer"
+              className="h-10 flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer"
             >
               {authMode === 'login' ? 'Log in' : 'Create account'}
             </button>
             <button
               type="button"
               onClick={() => setAuthMode((m) => (m === 'login' ? 'signup' : 'login'))}
-              className="h-11 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 font-medium text-sm transition-colors cursor-pointer"
+              className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 font-medium text-sm transition-colors cursor-pointer"
             >
               {authMode === 'login' ? 'Sign up' : 'Back to login'}
             </button>
@@ -600,38 +620,35 @@ export default function App() {
 
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-[#050507] text-zinc-100">
-      <header className="shrink-0 h-14 border-b border-zinc-800/70 bg-[#050507]/95 backdrop-blur px-4 sm:px-5 flex items-center justify-between gap-3">
+      <header className="shrink-0 h-14 border-b border-zinc-800/60 bg-[#050507]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3">
         <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
           <span className="text-zinc-100">twiggy</span>
           <span className="text-emerald-400 ml-1">genie</span>
         </span>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => {
-              setShowRail(true);
-              setShowProfile((v) => !v);
-            }}
-            className={`h-9 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              showProfile
-                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
-                : 'text-zinc-300 hover:bg-zinc-900 border border-transparent'
-            }`}
+            onClick={() => setShowProfile(true)}
+            className="h-10 px-3 rounded-lg text-xs font-medium text-zinc-300 hover:bg-zinc-900 transition-colors cursor-pointer"
           >
             Profile
           </button>
           <button
             type="button"
             onClick={() => setShowRail((v) => !v)}
-            className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-300 hover:bg-zinc-900 border border-transparent transition-colors cursor-pointer tabular-nums"
+            className={`h-10 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums ${
+              showRail
+                ? 'bg-zinc-900 text-zinc-100'
+                : 'text-zinc-300 hover:bg-zinc-900'
+            }`}
           >
             Cart ({cart?.itemCount ?? 0})
           </button>
           <button
             type="button"
             onClick={() => void logout()}
-            className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 border border-transparent transition-colors cursor-pointer"
+            className="h-10 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 transition-colors cursor-pointer"
           >
             Log out
           </button>
@@ -642,13 +659,19 @@ export default function App() {
         <main className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="flex-1 lg:overflow-y-auto px-4 py-6">
             {messages.length === 0 ? (
-              <div className="max-w-2xl mx-auto min-h-[320px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
-                <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-100">
+              <div className="max-w-[720px] mx-auto min-h-[340px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
+                <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-100">
                   What would you like to eat?
                 </h2>
-                <p className="mt-2 max-w-md text-sm text-zinc-400">
-                  Genie orders over <span className="font-mono text-emerald-400">/mcp</span> with
-                  strict diet, allergen, closed-restaurant, and ₹2,000 rules enforced in code.
+                <p className="mt-3 text-xs text-zinc-500">
+                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
+                  <span className="tabular-nums">₹{user.budget}</span>
+                  {user.allergens.length > 0 && (
+                    <>
+                      {' '}
+                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                    </>
+                  )}
                 </p>
                 <div className="mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {QUICK_PROMPTS.map((item) => (
@@ -657,24 +680,22 @@ export default function App() {
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="group rounded-2xl border border-zinc-800/90 bg-[#0d0d11] hover:bg-[#141419] hover:border-emerald-500/40 p-4 transition-colors text-left cursor-pointer disabled:opacity-50"
+                      className="h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d11] hover:bg-[#111116] hover:border-zinc-700 p-4 transition-colors text-left cursor-pointer disabled:opacity-50"
                     >
-                      <div className="text-sm font-medium text-zinc-100 group-hover:text-emerald-300 transition-colors">
-                        {item.title}
-                      </div>
+                      <div className="text-sm font-medium text-zinc-100">{item.title}</div>
                       <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
                     </button>
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="max-w-3xl mx-auto space-y-6 pb-4">
+              <div className="max-w-[720px] mx-auto space-y-6 pb-4">
                 <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => void clearConversation()}
                     disabled={streaming}
-                    className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg text-xs text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900 transition-colors cursor-pointer"
                   >
                     New chat
                   </button>
@@ -689,12 +710,12 @@ export default function App() {
                     </div>
                   ) : (
                     <div key={m.id} className="flex items-start gap-3">
-                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
+                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
                         G
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">
                         {m.isError ? (
-                          <div className="rounded-2xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm leading-relaxed text-red-200">
+                          <div className="rounded-2xl border border-red-500/35 bg-red-950/25 px-4 py-3 text-sm leading-relaxed text-red-200">
                             <div className="text-xs font-semibold text-red-300 mb-1">
                               Assistant unavailable
                             </div>
@@ -748,13 +769,13 @@ export default function App() {
             )}
           </div>
 
-          <div className="shrink-0 px-4 pt-2 pb-4 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+          <div className="shrink-0 px-4 pt-2 pb-4 bg-[#050507]">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void sendMessage(input);
               }}
-              className="max-w-3xl mx-auto flex items-center gap-2 rounded-3xl border border-zinc-800 bg-[#121217] pl-4 pr-2 py-1.5 shadow-2xl focus-within:border-emerald-500/60 transition-colors"
+              className="max-w-[720px] mx-auto flex items-center gap-2 rounded-3xl border border-zinc-800 bg-[#111116] pl-5 pr-2 py-1.5 focus-within:border-zinc-700 transition-colors"
             >
               <input
                 value={input}
@@ -767,120 +788,62 @@ export default function App() {
                 type="submit"
                 disabled={streaming || !input.trim()}
                 aria-label="Send message"
-                className="h-9 px-4 shrink-0 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+                className="h-9 w-9 shrink-0 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
-                {streaming ? '...' : 'Send'}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5" />
+                  <path d="m5 12 7-7 7 7" />
+                </svg>
               </button>
             </form>
-            <p className="mt-2 text-center text-[11px] text-zinc-600">
-              All safety checks execute deterministically in TypeScript before placing orders.
+            <p className="max-w-[720px] mx-auto mt-2 text-center text-[11px] text-zinc-600">
+              Guardrails enforced in code before every order.
             </p>
           </div>
         </main>
 
         {showRail && (
-          <aside className="w-full lg:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-[#09090d] lg:overflow-y-auto p-4 space-y-4">
+          <aside className="w-full lg:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/70 bg-[#09090d] lg:overflow-y-auto">
             {sideError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              <div className="px-5 py-3 border-b border-red-500/30 bg-red-950/20 text-xs text-red-200">
                 {sideError}
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-1.5 px-1">
-              <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300">
-                {user.city}
-              </span>
-              <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                {DIET_LABELS[user.diet]}
-              </span>
-              <span className="inline-flex items-center rounded-full border border-zinc-800 bg-[#111116] px-2.5 py-0.5 text-[11px] text-zinc-300 tabular-nums">
-                ₹{user.budget}
-              </span>
-              {user.allergens.length > 0 && (
-                <span className="inline-flex items-center rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-300">
-                  No {user.allergens.join(', ')}
+            <section className="px-5 py-4 border-b border-zinc-800/70">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-400">
+                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
+                  <span className="tabular-nums">₹{user.budget}</span>
+                  {user.allergens.length > 0 && (
+                    <>
+                      {' '}
+                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                    </>
+                  )}
                 </span>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setShowProfile(true)}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                >
+                  Edit
+                </button>
+              </div>
+            </section>
 
-            {showProfile && (
-              <form
-                onSubmit={saveProfile}
-                className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-zinc-100">Profile & Safety Rules</h3>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs text-zinc-400">City</label>
-                  <select
-                    value={profileCity}
-                    onChange={(e) => setProfileCity(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs text-zinc-400">Diet</label>
-                  <select
-                    value={profileDiet}
-                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  >
-                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                      <option key={d} value={d}>
-                        {DIET_LABELS[d]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs text-zinc-400">
-                    Allergens (comma-separated)
-                  </label>
-                  <input
-                    value={profileAllergens}
-                    onChange={(e) => setProfileAllergens(e.target.value)}
-                    placeholder="peanut, egg, dairy"
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs text-zinc-400">Default budget (₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={profileBudget}
-                    onChange={(e) => setProfileBudget(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
-                  />
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="submit"
-                    className="flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-                  >
-                    Save changes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowProfile(false)}
-                    className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+            <section className="px-5 py-5 border-b border-zinc-800/70">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-zinc-100">Live Cart</h3>
+                <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
                 <span className="text-xs text-zinc-500 tabular-nums">
                   {cart?.itemCount ?? 0} items
                 </span>
@@ -895,9 +858,12 @@ export default function App() {
                   <div className="text-xs text-zinc-400 mb-2">
                     {cart.restaurantName} · ETA ~{cart.etaMinutes} min
                   </div>
-                  <div className="divide-y divide-zinc-800/80">
+                  <div className="divide-y divide-zinc-800/60">
                     {cart.items.map((item) => (
-                      <div key={item.dishId} className="py-2.5 flex items-center justify-between gap-2">
+                      <div
+                        key={item.dishId}
+                        className="py-2.5 flex items-center justify-between gap-2"
+                      >
                         <div className="min-w-0">
                           <div className="text-sm text-zinc-100 truncate">{item.dishName}</div>
                           <div className="text-xs text-zinc-500 tabular-nums">
@@ -908,7 +874,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}
-                            className="h-7 w-7 rounded-lg border border-zinc-800 bg-[#141419] hover:border-emerald-500/50 text-zinc-200 cursor-pointer"
+                            className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                           >
                             -
                           </button>
@@ -918,7 +884,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}
-                            className="h-7 w-7 rounded-lg border border-zinc-800 bg-[#141419] hover:border-emerald-500/50 text-zinc-200 cursor-pointer"
+                            className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                           >
                             +
                           </button>
@@ -927,7 +893,7 @@ export default function App() {
                     ))}
                   </div>
 
-                  <div className="mt-3 space-y-1.5 border-t border-zinc-800 pt-3 text-xs">
+                  <div className="mt-3 space-y-1.5 border-t border-zinc-800/60 pt-3 text-xs">
                     <div className="flex justify-between text-zinc-400">
                       <span>Subtotal</span>
                       <span className="tabular-nums">₹{cart.subtotal}</span>
@@ -936,14 +902,14 @@ export default function App() {
                       <span>Delivery</span>
                       <span className="tabular-nums">₹{cart.deliveryFee}</span>
                     </div>
-                    <div className="flex justify-between text-sm font-semibold text-emerald-400 pt-1">
+                    <div className="flex justify-between text-sm font-semibold text-zinc-100 pt-1">
                       <span>Total</span>
-                      <span className="tabular-nums">₹{cart.total}</span>
+                      <span className="tabular-nums text-emerald-400">₹{cart.total}</span>
                     </div>
                   </div>
 
                   {cart.requiresHighBudgetConfirm && (
-                    <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-2.5 text-xs text-amber-200">
+                    <div className="mt-3 rounded-xl bg-amber-950/30 border border-amber-500/35 p-2.5 text-xs text-amber-200">
                       Order exceeds ₹2,000. Explicit double confirmation is required.
                     </div>
                   )}
@@ -952,13 +918,13 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void requestPreview()}
-                      className="mt-3 w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                      className="mt-4 w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
                     >
                       Preview order
                     </button>
                   ) : (
-                    <div className="mt-3 space-y-2">
-                      <div className="rounded-lg border border-zinc-800 bg-[#050507] px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
+                    <div className="mt-4 space-y-2">
+                      <div className="rounded-lg bg-[#050507] border border-zinc-800 px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
                         confirmation_id: {preview.confirmationId}
                       </div>
                       {preview.requiresHighBudgetConfirm && (
@@ -986,7 +952,7 @@ export default function App() {
               )}
             </section>
 
-            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+            <section className="px-5 py-5">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
                 <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
@@ -997,16 +963,13 @@ export default function App() {
                   No orders yet. Placed orders stream live status updates here.
                 </p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-zinc-800/60">
                   {orders.map((order) => {
                     const idx = LIFECYCLE.indexOf(order.status);
                     const cancelled = order.status === 'CANCELLED';
                     const canCancel = !cancelled && idx >= 0 && idx < 3;
                     return (
-                      <div
-                        key={order.id}
-                        className="rounded-xl border border-zinc-800 bg-[#050507] p-3"
-                      >
+                      <div key={order.id} className="py-3 first:pt-0">
                         <div className="flex items-center justify-between text-sm">
                           <span className="font-medium text-zinc-100 truncate">
                             {order.restaurantName}
@@ -1016,7 +979,7 @@ export default function App() {
                         <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
                           {order.id} · {order.status}
                         </div>
-                        <div className="mt-2.5 flex gap-1">
+                        <div className="mt-2 flex gap-1">
                           {LIFECYCLE.map((step, i) => (
                             <div
                               key={step}
@@ -1035,7 +998,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => void cancelOrderById(order.id)}
-                            className="mt-2.5 px-3 py-1 rounded-lg border border-red-500/40 bg-red-950/20 hover:bg-red-950/40 text-xs text-red-300 cursor-pointer"
+                            className="mt-2 text-xs text-red-400 hover:text-red-300 cursor-pointer"
                           >
                             Cancel order
                           </button>
@@ -1049,6 +1012,93 @@ export default function App() {
           </aside>
         )}
       </div>
+
+      {showProfile && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowProfile(false)}
+        >
+          <form
+            onSubmit={saveProfile}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-zinc-100">Profile & Safety Rules</h3>
+              <button
+                type="button"
+                onClick={() => setShowProfile(false)}
+                aria-label="Close profile dialog"
+                className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">City</label>
+              <select
+                value={profileCity}
+                onChange={(e) => setProfileCity(e.target.value)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+              >
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Diet</label>
+              <select
+                value={profileDiet}
+                onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+              >
+                {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                  <option key={d} value={d}>
+                    {DIET_LABELS[d]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
+              <input
+                value={profileAllergens}
+                onChange={(e) => setProfileAllergens(e.target.value)}
+                placeholder="peanut, egg, dairy"
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+              <input
+                type="number"
+                min="1"
+                value={profileBudget}
+                onChange={(e) => setProfileBudget(e.target.value)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+              />
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="submit"
+                className="flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer"
+              >
+                Save changes
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProfile(false)}
+                className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 text-sm font-medium transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
