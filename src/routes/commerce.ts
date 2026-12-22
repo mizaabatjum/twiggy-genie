@@ -1,0 +1,225 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DatabaseSync } from 'node:sqlite';
+import { AuthError, getUserByToken, requireUser } from '../auth/service.js';
+import { readJsonBody, sendJson } from '../auth/routes.js';
+import { GuardrailError } from '../services/guardrails.js';
+import {
+  addToCart,
+  cancelOrder,
+  clearCart,
+  getMenu,
+  listUserOrders,
+  placeOrder,
+  previewOrder,
+  searchRestaurants,
+  trackOrder,
+  viewCart
+} from '../services/commerce.js';
+
+function parseOptionalNumber(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === '') return undefined;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function getAuthenticatedUserForStream(
+  db: DatabaseSync,
+  req: IncomingMessage,
+  url: URL
+) {
+  if (req.headers.authorization) {
+    return requireUser(db, req.headers.authorization).user;
+  }
+  const queryToken = url.searchParams.get('token');
+  if (queryToken) {
+    const user = getUserByToken(db, queryToken);
+    if (user) return user;
+  }
+  throw new AuthError(401, 'UNAUTHORIZED', 'Missing or invalid Bearer token');
+}
+
+export async function handleCommerceRequest(
+  db: DatabaseSync,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL
+): Promise<boolean> {
+  const method = (req.method ?? 'GET').toUpperCase();
+  const pathname = url.pathname;
+
+  try {
+    if (method === 'GET' && pathname === '/api/health') {
+      const restaurants = (
+        db.prepare('SELECT COUNT(*) AS c FROM restaurants').get() as { c: number }
+      ).c;
+      const dishes = (db.prepare('SELECT COUNT(*) AS c FROM dishes').get() as { c: number }).c;
+      sendJson(res, 200, { status: 'ok', restaurants, dishes, mcpEndpoint: '/mcp' });
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/restaurants') {
+      const { user } = requireUser(db, req.headers.authorization);
+      const restaurants = searchRestaurants(db, user, {
+        city: url.searchParams.get('city') ?? undefined,
+        cuisine: url.searchParams.get('cuisine') ?? undefined,
+        query: url.searchParams.get('query') ?? undefined,
+        vegOnly: url.searchParams.get('vegOnly') === 'true',
+        jainOnly: url.searchParams.get('jainOnly') === 'true',
+        minRating: parseOptionalNumber(url.searchParams.get('minRating')),
+        maxPriceBand: parseOptionalNumber(url.searchParams.get('maxPriceBand')),
+        maxEtaMinutes: parseOptionalNumber(url.searchParams.get('maxEtaMinutes')),
+        includeClosed: url.searchParams.get('includeClosed') === 'true',
+        limit: parseOptionalNumber(url.searchParams.get('limit'))
+      });
+      sendJson(res, 200, { restaurants });
+      return true;
+    }
+
+    const menuMatch = /^\/api\/restaurants\/([^/]+)\/menu$/.exec(pathname);
+    if (method === 'GET' && menuMatch) {
+      const { user } = requireUser(db, req.headers.authorization);
+      const restaurantId = decodeURIComponent(menuMatch[1]);
+      const menu = getMenu(db, user, restaurantId, {
+        vegOnly: url.searchParams.get('vegOnly') === 'true',
+        jainOnly: url.searchParams.get('jainOnly') === 'true',
+        maxPrice: parseOptionalNumber(url.searchParams.get('maxPrice')),
+        minSpice: parseOptionalNumber(url.searchParams.get('minSpice')),
+        maxSpice: parseOptionalNumber(url.searchParams.get('maxSpice')),
+        safeForUser: url.searchParams.get('safeForUser') === 'true',
+        query: url.searchParams.get('query') ?? undefined
+      });
+      sendJson(res, 200, menu);
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/cart') {
+      const { user } = requireUser(db, req.headers.authorization);
+      sendJson(res, 200, viewCart(db, user));
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/cart/items') {
+      const { user } = requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      const dishId = typeof body.dishId === 'string' ? body.dishId.trim() : '';
+      if (!dishId) {
+        sendJson(res, 400, { error: 'dishId is required', code: 'INVALID_DISH_ID' });
+        return true;
+      }
+      const quantity = body.quantity === undefined ? 1 : Number(body.quantity);
+      const cart = addToCart(db, user, dishId, quantity, {
+        replaceCart: body.replaceCart === true,
+        setAbsolute: body.setAbsolute === true
+      });
+      sendJson(res, 200, cart);
+      return true;
+    }
+
+    if (method === 'DELETE' && pathname === '/api/cart') {
+      const { user } = requireUser(db, req.headers.authorization);
+      sendJson(res, 200, clearCart(db, user));
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/cart/preview') {
+      const { user } = requireUser(db, req.headers.authorization);
+      sendJson(res, 200, previewOrder(db, user));
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/orders') {
+      const { user } = requireUser(db, req.headers.authorization);
+      sendJson(res, 200, { orders: listUserOrders(db, user) });
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/orders') {
+      const { user } = requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      const confirmationId =
+        typeof body.confirmationId === 'string' ? body.confirmationId : '';
+      const order = placeOrder(db, user, confirmationId, {
+        confirmHighBudget: body.confirmHighBudget === true
+      });
+      sendJson(res, 201, order);
+      return true;
+    }
+
+    const streamMatch = /^\/api\/orders\/([^/]+)\/stream$/.exec(pathname);
+    if (method === 'GET' && streamMatch) {
+      const user = getAuthenticatedUserForStream(db, req, url);
+      const orderId = decodeURIComponent(streamMatch[1]);
+      // Verify order exists and belongs to the authenticated user before starting SSE.
+      const initial = trackOrder(db, user, orderId);
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive'
+      });
+
+      const writeSnapshot = (order: typeof initial) => {
+        res.write(`data: ${JSON.stringify(order)}\n\n`);
+      };
+
+      writeSnapshot(initial);
+      if (initial.status === 'DELIVERED' || initial.status === 'CANCELLED') {
+        res.end();
+        return true;
+      }
+
+      const rawPoll = Number(process.env.ORDER_SSE_POLL_MS ?? 2000);
+      const pollMs = Number.isFinite(rawPoll) && rawPoll >= 100 ? rawPoll : 2000;
+      const timer = setInterval(() => {
+        try {
+          const current = trackOrder(db, user, orderId);
+          writeSnapshot(current);
+          if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+            clearInterval(timer);
+            res.end();
+          }
+        } catch {
+          clearInterval(timer);
+          res.end();
+        }
+      }, pollMs);
+
+      req.on('close', () => {
+        clearInterval(timer);
+      });
+      return true;
+    }
+
+    const cancelMatch = /^\/api\/orders\/([^/]+)\/cancel$/.exec(pathname);
+    if (method === 'POST' && cancelMatch) {
+      const { user } = requireUser(db, req.headers.authorization);
+      const orderId = decodeURIComponent(cancelMatch[1]);
+      sendJson(res, 200, cancelOrder(db, user, orderId));
+      return true;
+    }
+
+    const orderMatch = /^\/api\/orders\/([^/]+)$/.exec(pathname);
+    if (method === 'GET' && orderMatch) {
+      const { user } = requireUser(db, req.headers.authorization);
+      const orderId = decodeURIComponent(orderMatch[1]);
+      sendJson(res, 200, trackOrder(db, user, orderId));
+      return true;
+    }
+
+    return false;
+  } catch (err) {
+    if (err instanceof AuthError) {
+      sendJson(res, err.status, { error: err.message, code: err.code });
+      return true;
+    }
+    if (err instanceof GuardrailError) {
+      sendJson(res, err.status, {
+        error: err.message,
+        code: err.code,
+        ...(err.details ? { details: err.details } : {})
+      });
+      return true;
+    }
+    throw err;
+  }
+}
