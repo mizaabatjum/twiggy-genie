@@ -462,7 +462,9 @@ export default function App() {
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [railTab, setRailTab] = useState<RailTab>('orders');
-  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
 
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
@@ -571,7 +573,7 @@ export default function App() {
       if (urlGroup) {
         setJoinCode(urlGroup);
         setRailTab('orders');
-        setMobileRailOpen(true);
+        setRailOpen(true);
       }
     } catch {
       setSideError('Failed to reach backend server.');
@@ -672,7 +674,6 @@ export default function App() {
     setGroupOrders([]);
     setPreview(null);
     setOpenPickerMsgId(null);
-    setMobileRailOpen(false);
     setSideError('');
     setProfileError('');
   };
@@ -914,7 +915,7 @@ export default function App() {
     }
 
     setRailTab('orders');
-    setMobileRailOpen(true);
+    setRailOpen(true);
     setSelectedDishIds([]);
     setPickerStatus(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to your cart.`);
     setTimeout(() => setOpenPickerMsgId(null), 900);
@@ -1304,7 +1305,7 @@ export default function App() {
   const railBadgeCount = (cart?.itemCount ?? 0) + orders.filter((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED').length;
 
   return (
-    <div className="min-h-screen lg:h-screen flex flex-col bg-[#050507] text-zinc-100">
+    <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
       <header className="shrink-0 h-14 border-b border-zinc-800/70 bg-[#050507]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
         <div className="flex items-center gap-2.5">
           <span className="h-7 w-7 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
@@ -1316,67 +1317,89 @@ export default function App() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileRailOpen((v) => !v)}
-            className="lg:hidden h-9 px-3 rounded-full border border-zinc-800 bg-[#0e0e14] text-xs font-medium text-zinc-200 hover:border-zinc-700 transition-colors cursor-pointer tabular-nums"
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d12] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition-all cursor-pointer"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3.5 w-3.5 text-zinc-400"
+            aria-hidden="true"
           >
-            Panel{railBadgeCount > 0 ? ` (${railBadgeCount})` : ''}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d12] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition-all cursor-pointer"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5 text-zinc-400"
-              aria-hidden="true"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" x2="9" y1="12" y2="12" />
-            </svg>
-            <span>Log out</span>
-          </button>
-        </div>
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" x2="9" y1="12" y2="12" />
+          </svg>
+          <span>Log out</span>
+        </button>
       </header>
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
-          {messages.length > 0 && (
-            <div className="shrink-0 px-4 sm:px-6 h-11 border-b border-zinc-800/50 bg-[#050507]/90 backdrop-blur flex items-center justify-between gap-3 z-10">
-              <div className="text-[11px] text-zinc-500 truncate">
-                {user.city} · {DIET_LABELS[user.diet]} ·{' '}
-                <span className="tabular-nums">₹{user.budget}</span>
-                {user.allergens.length > 0 && (
-                  <>
-                    {' '}
-                    · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
-                  </>
-                )}
-              </div>
+          <div className="shrink-0 px-3 sm:px-5 h-11 border-b border-zinc-800/50 bg-[#050507]/90 backdrop-blur flex items-center justify-between gap-2 z-10">
+            <div className="min-w-0 text-[11px] text-zinc-500 truncate">
+              {messages.length > 0 && (
+                <>
+                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
+                  <span className="tabular-nums">₹{user.budget}</span>
+                  {user.allergens.length > 0 && (
+                    <>
+                      {' '}
+                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void clearConversation()}
+                  disabled={streaming}
+                  className="h-7 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  New chat
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => void clearConversation()}
-                disabled={streaming}
-                className="h-7 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                onClick={() => setRailOpen((v) => !v)}
+                aria-expanded={railOpen}
+                aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
+                title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
+                className="relative h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
               >
-                New chat
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M15 3v18" />
+                  {railOpen ? <path d="m10 9 3 3-3 3" /> : <path d="m11 15-3-3 3-3" />}
+                </svg>
+                {!railOpen && railBadgeCount > 0 && (
+                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050507]" />
+                )}
               </button>
             </div>
-          )}
+          </div>
 
-          <div className="flex-1 lg:overflow-y-auto px-4 sm:px-6 py-6">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 sm:py-6">
             {messages.length === 0 ? (
-              <div className="relative max-w-[740px] mx-auto min-h-[360px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
+              <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[280px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[100px]"
@@ -1618,7 +1641,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="shrink-0 px-4 sm:px-6 pb-4 pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+          <div className="shrink-0 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1699,45 +1722,56 @@ export default function App() {
           </div>
         </main>
 
-        <aside
-          className={`${
-            mobileRailOpen ? 'flex' : 'hidden'
-          } lg:flex flex-col w-full lg:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/70 bg-[#09090d] min-h-0`}
-        >
-          <div className="shrink-0 h-11 px-3 border-b border-zinc-800/70 flex items-center gap-1 bg-[#0b0b10]">
-            <button
-              type="button"
-              onClick={() => setRailTab('orders')}
-              className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                railTab === 'orders'
-                  ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
-              }`}
-            >
-              <span>Orders</span>
-              {railBadgeCount > 0 && (
-                <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums leading-none">
-                  {railBadgeCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setProfileError('');
-                setRailTab('settings');
-              }}
-              className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                railTab === 'settings'
-                  ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
-              }`}
-            >
-              <span>Settings</span>
-            </button>
-          </div>
+        {railOpen && (
+          <Fragment>
+            <div
+              aria-hidden="true"
+              onClick={() => setRailOpen(false)}
+              className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+            />
+            <aside className="fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none">
+              <div className="shrink-0 h-11 px-3 border-b border-zinc-800/70 flex items-center gap-1 bg-[#0b0b10]">
+                <button
+                  type="button"
+                  onClick={() => setRailTab('orders')}
+                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                    railTab === 'orders'
+                      ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                  }`}
+                >
+                  <span>Orders</span>
+                  {railBadgeCount > 0 && (
+                    <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums leading-none">
+                      {railBadgeCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileError('');
+                    setRailTab('settings');
+                  }}
+                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                    railTab === 'settings'
+                      ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                  }`}
+                >
+                  <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRailOpen(false)}
+                  aria-label="Close side panel"
+                  className="lg:hidden h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
+              </div>
 
-          <div className="flex-1 lg:overflow-y-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
             {sideError && (
               <div className="px-5 py-3 border-b border-red-500/30 bg-red-950/20 text-xs text-red-200">
                 {sideError}
@@ -2085,8 +2119,10 @@ export default function App() {
                 </button>
               </form>
             )}
-          </div>
-        </aside>
+              </div>
+            </aside>
+          </Fragment>
+        )}
       </div>
     </div>
   );
