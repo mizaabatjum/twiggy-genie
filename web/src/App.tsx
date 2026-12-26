@@ -1120,12 +1120,12 @@ export default function App() {
       });
       const data = (await res.json()) as { thread?: ChatThread; error?: string };
       if (!res.ok || !data.thread) {
-        setThreadsError(data.error || 'Could not rename thread.');
+        setThreadsError(data.error || 'Could not rename session.');
         return;
       }
       setThreads((prev) => prev.map((item) => (item.id === thread.id ? data.thread! : item)));
     } catch {
-      setThreadsError('Network error while renaming thread.');
+      setThreadsError('Network error while renaming session.');
     } finally {
       setThreadsBusy(false);
     }
@@ -1185,7 +1185,7 @@ export default function App() {
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        setThreadsError(data.error || 'Could not delete thread.');
+        setThreadsError(data.error || 'Could not delete session.');
         return;
       }
       const nextList = threads.filter((item) => item.id !== thread.id);
@@ -1200,7 +1200,7 @@ export default function App() {
         }
       }
     } catch {
-      setThreadsError('Network error while deleting thread.');
+      setThreadsError('Network error while deleting session.');
     } finally {
       setThreadsBusy(false);
     }
@@ -2052,7 +2052,7 @@ export default function App() {
               <path d="M12 5v14" />
               <path d="M5 12h14" />
             </svg>
-            <span>New thread</span>
+            <span>New session</span>
           </button>
         </div>
 
@@ -2071,7 +2071,7 @@ export default function App() {
               if (visibleThreads.length === 0) {
                 return (
                   <div className="px-3 py-4 text-center text-xs text-zinc-600">
-                    No threads yet.
+                    No sessions yet.
                   </div>
                 );
               }
@@ -2112,7 +2112,7 @@ export default function App() {
                           }
                         }}
                         maxLength={60}
-                        aria-label="Rename thread"
+                        aria-label="Rename session"
                         className="min-w-0 flex-1 h-6 rounded-md border border-emerald-500/60 bg-[#050507] px-2 text-xs text-zinc-100 focus:outline-none"
                       />
                     ) : (
@@ -2340,7 +2340,7 @@ export default function App() {
               onClick={() => setLeftRailOpen((v) => !v)}
               aria-expanded={leftRailOpen}
               aria-label={leftRailOpen ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'}
-              title={leftRailOpen ? 'Hide threads & menu' : 'Show threads & menu'}
+              title={leftRailOpen ? 'Hide sessions & menu' : 'Show sessions & menu'}
               className="h-10 w-10 rounded-xl border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
             >
               <svg
