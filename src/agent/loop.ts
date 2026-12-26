@@ -285,6 +285,7 @@ export async function listChatThreads(
      LEFT JOIN chat_history m ON m.thread_id = t.id AND m.user_id = t.user_id
      WHERE t.user_id = $1
      GROUP BY t.id, t.title, t.status, t.created_at, t.updated_at
+     HAVING COUNT(m.id) > 0
      ORDER BY t.updated_at DESC`,
     [userId]
   );
@@ -347,7 +348,7 @@ export async function updateChatThread(
   const current = existing[0]!;
   const nextTitle =
     updates.title !== undefined && updates.title.trim()
-      ? deriveThreadTitle(updates.title)
+      ? updates.title.replace(/\s+/g, ' ').trim().slice(0, 60)
       : current.title;
   const nextStatus: ChatThreadStatus =
     updates.status === 'archived' || updates.status === 'active'
@@ -395,7 +396,8 @@ export async function deleteChatThread(
 async function resolveOrCreateThreadId(
   db: DbClient,
   userId: string,
-  requestedThreadId?: string | null
+  requestedThreadId?: string | null,
+  forceNew = false
 ): Promise<string> {
   if (requestedThreadId && requestedThreadId.trim()) {
     const cleanId = requestedThreadId.trim();
@@ -407,6 +409,11 @@ async function resolveOrCreateThreadId(
       throw new ThreadError(404, 'THREAD_NOT_FOUND', 'Thread not found.');
     }
     return cleanId;
+  }
+
+  if (forceNew) {
+    const created = await createChatThread(db, userId);
+    return created.id;
   }
 
   await migrateOrphanChatMessages(db, userId);
@@ -693,6 +700,7 @@ export async function runGenieAgent(params: {
   mcpUrl: string;
   message: string;
   threadId?: string | null;
+  forceNewThread?: boolean;
   callbacks?: AgentCallbacks;
   persistHistory?: boolean;
 }): Promise<AgentRunResult> {
@@ -703,7 +711,12 @@ export async function runGenieAgent(params: {
 
   const persist = params.persistHistory !== false;
   const activeThreadId = persist
-    ? await resolveOrCreateThreadId(params.db, params.user.id, params.threadId)
+    ? await resolveOrCreateThreadId(
+        params.db,
+        params.user.id,
+        params.threadId,
+        params.forceNewThread === true
+      )
     : null;
   const history =
     persist && activeThreadId

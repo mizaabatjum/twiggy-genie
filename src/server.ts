@@ -314,6 +314,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             typeof body.threadId === 'string' && body.threadId.trim()
               ? body.threadId.trim()
               : null;
+          const forceNewThread = body.newThread === true;
           if (!message) {
             sendJson(res, 400, { error: 'message is required', code: 'INVALID_MESSAGE' });
             return;
@@ -351,6 +352,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
               mcpUrl,
               message,
               threadId: requestedThreadId,
+              forceNewThread,
               callbacks: {
                 onDelta: (text) => emit('token', { text }),
                 onTrace: (trace) => emit('trace', trace)

@@ -39,16 +39,18 @@ test('chat threads support create, archive, unarchive, delete cascade, orphan mi
     assert.equal(migrated[0]!.messageCount, 1);
     assert.equal(migrated[0]!.title, 'Find spicy paneer under 300');
 
-    // Create a second thread and verify scoping
+    // Create a second thread and verify empty threads stay hidden until a message is added
     const t2 = await createChatThread(db, alice.user.id, 'Weekend biryani');
     assert.equal(t2.status, 'active');
     assert.equal(t2.title, 'Weekend biryani');
+    assert.equal((await listChatThreads(db, alice.user.id)).length, 1);
 
     await db.execute(
       `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
        VALUES ($1, $2, $3, 'user', 'Hyderabadi biryani please', '[]', $4)`,
       ['msg_t2_1', alice.user.id, t2.id, '2026-12-26T10:00:00.000Z']
     );
+    assert.equal((await listChatThreads(db, alice.user.id)).length, 2);
 
     const t2History = await getChatHistory(db, alice.user.id, 40, t2.id);
     assert.equal(t2History.length, 1);

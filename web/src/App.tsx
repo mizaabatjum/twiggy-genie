@@ -618,7 +618,15 @@ export default function App() {
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
+  const [threadContextMenu, setThreadContextMenu] = useState<{
+    thread: ChatThread;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
+  const [renamingTitle, setRenamingTitle] = useState('');
   const threadsMenuRef = useRef<HTMLDivElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
 
   const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(
@@ -750,6 +758,29 @@ export default function App() {
       setSideError('Failed to reach backend server.');
     }
   };
+
+  useEffect(() => {
+    if (renamingThreadId) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }
+  }, [renamingThreadId]);
+
+  useEffect(() => {
+    if (!threadContextMenu) return;
+    const close = () => setThreadContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('contextmenu', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('contextmenu', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [threadContextMenu]);
 
   useEffect(() => {
     if (token) void loadWorkspace(token);
@@ -1050,30 +1081,46 @@ export default function App() {
     setProfileError('');
   };
 
-  const handleCreateThread = async () => {
-    if (threadsBusy || streaming) return;
+  const handleCreateThread = () => {
+    if (streaming) return;
+    setThreadsError('');
+    setThreadContextMenu(null);
+    setRenamingThreadId(null);
+    setActiveThreadId(null);
+    setMessages([]);
+    setOpenPickerMsgId(null);
+    setThreadsTab('active');
+    setThreadsMenuOpen(false);
+    setLeftRailOpen(false);
+  };
+
+  const startRenameThread = (thread: ChatThread) => {
+    setThreadContextMenu(null);
+    setThreadsError('');
+    setRenamingThreadId(thread.id);
+    setRenamingTitle(thread.title);
+  };
+
+  const commitRenameThread = async (thread: ChatThread) => {
+    const trimmed = renamingTitle.trim();
+    setRenamingThreadId(null);
+    if (!trimmed || trimmed === thread.title) return;
     setThreadsError('');
     setThreadsBusy(true);
     try {
-      const res = await fetch('/api/chat/threads', {
-        method: 'POST',
+      const res = await fetch(`/api/chat/threads/${encodeURIComponent(thread.id)}`, {
+        method: 'PATCH',
         headers: authHeaders(),
-        body: JSON.stringify({})
+        body: JSON.stringify({ title: trimmed })
       });
       const data = (await res.json()) as { thread?: ChatThread; error?: string };
       if (!res.ok || !data.thread) {
-        setThreadsError(data.error || 'Could not create thread.');
+        setThreadsError(data.error || 'Could not rename thread.');
         return;
       }
-      setThreads((prev) => [data.thread!, ...prev]);
-      setActiveThreadId(data.thread.id);
-      setMessages([]);
-      setOpenPickerMsgId(null);
-      setThreadsTab('active');
-      setThreadsMenuOpen(false);
-      setLeftRailOpen(false);
+      setThreads((prev) => prev.map((item) => (item.id === thread.id ? data.thread! : item)));
     } catch {
-      setThreadsError('Network error while creating thread.');
+      setThreadsError('Network error while renaming thread.');
     } finally {
       setThreadsBusy(false);
     }
@@ -1189,7 +1236,11 @@ export default function App() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ message: trimmed, threadId: activeThreadId }),
+        body: JSON.stringify({
+          message: trimmed,
+          threadId: activeThreadId,
+          newThread: activeThreadId === null
+        }),
         signal: controller.signal
       });
 
@@ -1988,22 +2039,54 @@ export default function App() {
               }
               return visibleThreads.map((t) => {
                 const isActive = t.id === activeThreadId;
+                const isRenaming = renamingThreadId === t.id;
                 return (
                   <div
                     key={t.id}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const menuW = 152;
+                      const menuH = 88;
+                      const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
+                      const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
+                      setThreadContextMenu({ thread: t, x, y });
+                    }}
                     className={`group rounded-xl px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
                       isActive
                         ? 'bg-zinc-800/80 text-zinc-50'
                         : 'hover:bg-zinc-900/80 text-zinc-300'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => void handleSelectThread(t)}
-                      className="min-w-0 flex-1 text-left cursor-pointer"
-                    >
-                      <div className="text-xs font-medium truncate">{t.title}</div>
-                    </button>
+                    {isRenaming ? (
+                      <input
+                        ref={renameInputRef}
+                        value={renamingTitle}
+                        onChange={(e) => setRenamingTitle(e.target.value)}
+                        onBlur={() => void commitRenameThread(t)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitRenameThread(t);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setRenamingThreadId(null);
+                          }
+                        }}
+                        maxLength={60}
+                        aria-label="Rename thread"
+                        className="min-w-0 flex-1 h-6 rounded-md border border-emerald-500/60 bg-[#050507] px-2 text-xs text-zinc-100 focus:outline-none"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleSelectThread(t)}
+                        title="Right-click to rename"
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="text-xs font-medium truncate">{t.title}</div>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -2843,6 +2926,62 @@ export default function App() {
               </div>
             </aside>
       </div>
+
+      {threadContextMenu && (
+        <div
+          role="menu"
+          style={{ left: threadContextMenu.x, top: threadContextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="tg-rim fixed z-[60] w-36 rounded-xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/80 p-1 space-y-0.5"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => startRenameThread(threadContextMenu.thread)}
+            className="w-full h-8 px-2.5 rounded-lg text-left text-xs text-zinc-200 hover:bg-zinc-800/80 flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 text-zinc-400"
+              aria-hidden="true"
+            >
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+            <span>Rename</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = threadContextMenu.thread;
+              setThreadContextMenu(null);
+              void handleDeleteThread(target);
+            }}
+            className="w-full h-8 px-2.5 rounded-lg text-left text-xs text-rose-300 hover:bg-rose-950/40 flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5"
+              aria-hidden="true"
+            >
+              <path d="M3 6h18" />
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            </svg>
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
 
       {ordersModalOpen && (
         <div
