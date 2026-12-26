@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DbClient } from '../db/database.js';
-import { AuthError, getUserByToken, requireUser } from '../auth/service.js';
+import { AuthError, requireUser } from '../auth/service.js';
 import { readJsonBody, sendJson } from '../auth/routes.js';
 import { GuardrailError } from '../services/guardrails.js';
 import {
@@ -28,22 +28,6 @@ function decodePathParam(raw: string): string {
   } catch {
     throw new GuardrailError(400, 'INVALID_PATH_PARAM', 'Malformed URL path parameter');
   }
-}
-
-async function getAuthenticatedUserForStream(
-  db: DbClient,
-  req: IncomingMessage,
-  url: URL
-) {
-  if (req.headers.authorization) {
-    return (await requireUser(db, req.headers.authorization)).user;
-  }
-  const queryToken = url.searchParams.get('token');
-  if (queryToken) {
-    const user = await getUserByToken(db, queryToken);
-    if (user) return user;
-  }
-  throw new AuthError(401, 'UNAUTHORIZED', 'Missing or invalid Bearer token');
 }
 
 export async function handleCommerceRequest(
@@ -162,7 +146,7 @@ export async function handleCommerceRequest(
 
     const streamMatch = /^\/api\/orders\/([^/]+)\/stream$/.exec(pathname);
     if (method === 'GET' && streamMatch) {
-      const user = await getAuthenticatedUserForStream(db, req, url);
+      const { user } = await requireUser(db, req.headers.authorization);
       const orderId = decodePathParam(streamMatch[1]);
       // Verify order exists and belongs to the authenticated user before starting SSE.
       const initial = await trackOrder(db, user, orderId);
