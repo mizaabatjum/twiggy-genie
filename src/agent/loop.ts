@@ -160,9 +160,62 @@ export function estimateLlmCostUsd(
 const DEFAULT_THREAD_TITLE = 'New thread';
 
 export function deriveThreadTitle(message: string): string {
-  const cleaned = message.replace(/\s+/g, ' ').trim();
+  const cleaned = message
+    .replace(/\s+/g, ' ')
+    .replace(/^(please\s+|can you\s+|could you\s+|i want\s+|i'd like\s+|show me\s+|find me\s+|order\s+|get me\s+)/i, '')
+    .trim();
   if (!cleaned) return DEFAULT_THREAD_TITLE;
-  return cleaned.length > 48 ? `${cleaned.slice(0, 45).trim()}...` : cleaned;
+  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  if (capitalized.length <= 42) return capitalized;
+  const words = capitalized.split(' ');
+  let out = '';
+  for (const w of words) {
+    if (out && out.length + 1 + w.length > 42) break;
+    out = out ? `${out} ${w}` : w;
+  }
+  return out || capitalized.slice(0, 42).trim();
+}
+
+async function generateSmartThreadTitle(
+  llm: ResolvedLlmConfig,
+  userMessage: string,
+  assistantReply: string
+): Promise<string> {
+  try {
+    const res = await fetch(llm.url, {
+      method: 'POST',
+      headers: llm.headers,
+      signal: AbortSignal.timeout(4_000),
+      body: JSON.stringify({
+        model: llm.model,
+        temperature: 0.2,
+        max_tokens: 16,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Return a short 2 to 5 word title summarizing this food-ordering chat. Plain text only, no quotes, no trailing punctuation, no markdown.'
+          },
+          {
+            role: 'user',
+            content: `User: ${userMessage.slice(0, 200)}\nAssistant: ${assistantReply.slice(0, 200)}`
+          }
+        ]
+      })
+    });
+    if (!res.ok) return deriveThreadTitle(userMessage);
+    const data = (await res.json()) as LlmResponse;
+    const raw = data.choices?.[0]?.message?.content ?? '';
+    const cleaned = raw
+      .replace(/["'`#*_\r\n]+/g, ' ')
+      .replace(/[.!?]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned || cleaned.length < 3) return deriveThreadTitle(userMessage);
+    return cleaned.length > 42 ? deriveThreadTitle(cleaned) : cleaned;
+  } catch {
+    return deriveThreadTitle(userMessage);
+  }
 }
 
 async function migrateOrphanChatMessages(db: DbClient, userId: string): Promise<string | null> {
@@ -843,6 +896,13 @@ export async function runGenieAgent(params: {
         finalReply,
         traces
       );
+      if (history.length === 0) {
+        const smartTitle = await generateSmartThreadTitle(llm, params.message, finalReply);
+        await params.db.execute(
+          `UPDATE chat_threads SET title = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
+          [smartTitle, new Date().toISOString(), activeThreadId, params.user.id]
+        );
+      }
     }
 
     const lowerReply = finalReply.toLowerCase();
