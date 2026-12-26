@@ -2381,11 +2381,6 @@ export default function App() {
                     </svg>
                     <span>Orders</span>
                   </span>
-                  {orders.length > 0 && (
-                    <span className="text-[10px] font-semibold tabular-nums text-emerald-400">
-                      {orders.length}
-                    </span>
-                  )}
                 </button>
 
                 <button
