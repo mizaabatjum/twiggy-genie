@@ -1836,40 +1836,53 @@ export default function App() {
             </span>
           </span>
 
+          <button
+            type="button"
+            onClick={() => setLeftRailOpen(false)}
+            aria-label="Hide navigation sidebar"
+            className="xl:hidden h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="px-4 pb-1.5 shrink-0 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-zinc-500">Threads</span>
             <button
               type="button"
               disabled={threadsBusy || streaming}
               onClick={() => void handleCreateThread()}
-              className="h-7 px-3 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-200 hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              New
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLeftRailOpen(false)}
-              aria-label="Hide navigation sidebar"
-              className="xl:hidden h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
+              aria-label="New thread"
+              title="New thread"
+              className="h-5 w-5 rounded-md text-zinc-500 hover:text-emerald-300 hover:bg-zinc-800/80 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="h-4 w-4"
+                className="h-3.5 w-3.5"
                 aria-hidden="true"
               >
-                <path d="m15 18-6-6 6-6" />
+                <path d="M12 5v14" />
+                <path d="M5 12h14" />
               </svg>
             </button>
           </div>
-        </div>
-
-        <div className="px-4 pb-1.5 shrink-0 flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-500">Threads</span>
           <span className="text-[10px] text-zinc-600 tabular-nums">{threads.length}</span>
         </div>
 
