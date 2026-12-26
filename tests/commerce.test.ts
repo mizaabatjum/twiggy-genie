@@ -388,4 +388,51 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     assert.equal(lateCancel.status, 409);
     assert.equal(lateCancel.data.code, 'ORDER_CANNOT_BE_CANCELLED');
   });
+
+  it('rejects place_order when dish price changes after preview and never advances cancelled orders', async () => {
+    const a = await createEval('nonveg', [], 'Bengaluru');
+    const dish = (await db.queryOne<{ id: string; price: number }>(
+      'SELECT d.id, d.price FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price < 400 LIMIT 1'
+    ))!;
+
+    await request('POST', '/api/cart/items', {
+      token: a.token,
+      body: { dishId: dish.id, quantity: 1 }
+    });
+    const preview = await request<OrderPreview>('POST', '/api/cart/preview', { token: a.token });
+    assert.equal(preview.status, 200);
+
+    // Mutate dish price in DB after preview_order
+    await db.execute('UPDATE dishes SET price = $1 WHERE id = $2', [dish.price + 50, dish.id]);
+    try {
+      const priceChanged = await request<{ code: string }>('POST', '/api/orders', {
+        token: a.token,
+        body: { confirmationId: preview.data.confirmationId }
+      });
+      assert.equal(priceChanged.status, 409);
+      assert.equal(priceChanged.data.code, 'CART_CHANGED_AFTER_PREVIEW');
+    } finally {
+      await db.execute('UPDATE dishes SET price = $1 WHERE id = $2', [dish.price, dish.id]);
+    }
+
+    // Cancelled order remains CANCELLED even after lifecycle step time elapses
+    const preview2 = await request<OrderPreview>('POST', '/api/cart/preview', { token: a.token });
+    const placed = await request<OrderRecord>('POST', '/api/orders', {
+      token: a.token,
+      body: { confirmationId: preview2.data.confirmationId }
+    });
+    assert.equal(placed.status, 201);
+    const cancelled = await request<OrderRecord>('POST', `/api/orders/${placed.data.id}/cancel`, {
+      token: a.token
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.data.status, 'CANCELLED');
+
+    await new Promise((r) => setTimeout(r, 200));
+    const tracked = await request<OrderRecord>('GET', `/api/orders/${placed.data.id}`, {
+      token: a.token
+    });
+    assert.equal(tracked.status, 200);
+    assert.equal(tracked.data.status, 'CANCELLED');
+  });
 });

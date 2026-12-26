@@ -246,15 +246,21 @@ export function wrapUntrustedText(raw: string): {
  */
 export function computeCartHash(
   userId: string,
-  items: Array<{ dishId: string; quantity: number }>
+  items: Array<{ dishId: string; quantity: number; unitPrice?: number }>,
+  total?: number
 ): string {
   const canonical = items
-    .map((i) => `${i.dishId}:${i.quantity}`)
+    .map((i) =>
+      i.unitPrice !== undefined
+        ? `${i.dishId}:${i.quantity}:${Number(i.unitPrice).toFixed(2)}`
+        : `${i.dishId}:${i.quantity}`
+    )
     .sort()
     .join('|');
+  const totalPart = total !== undefined ? `#${Number(total).toFixed(2)}` : '';
   return crypto
     .createHash('sha256')
-    .update(`${userId}#${canonical}`)
+    .update(`${userId}#${canonical}${totalPart}`)
     .digest('hex')
     .slice(0, 16);
 }

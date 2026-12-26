@@ -32,8 +32,20 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon'
 };
 
-function applyCorsHeaders(res: http.ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function applyCorsHeaders(res: http.ServerResponse, pathname: string): void {
+  const allowedOrigin = process.env.CORS_ALLOWED_ORIGIN?.trim();
+  if (pathname === '/mcp') {
+    const origin = allowedOrigin || '*';
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    if (origin !== '*') {
+      res.setHeader('Vary', 'Origin');
+    }
+  } else if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    if (allowedOrigin !== '*') {
+      res.setHeader('Vary', 'Origin');
+    }
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
@@ -125,8 +137,17 @@ function createRateLimiter(maxEntries = 5_000) {
   };
 }
 
-function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: string): boolean {
-  if (!fs.existsSync(webDistDir)) return false;
+async function tryServeStatic(
+  res: http.ServerResponse,
+  pathname: string,
+  webDistDir: string
+): Promise<boolean> {
+  try {
+    const dirStat = await fs.promises.stat(webDistDir);
+    if (!dirStat.isDirectory()) return false;
+  } catch {
+    return false;
+  }
 
   let decodedPath: string;
   try {
@@ -141,11 +162,21 @@ function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: 
   const resolved = path.resolve(baseDir, normalized);
   if (resolved !== baseDir && !resolved.startsWith(basePrefix)) return false;
 
-  const existsAsFile = fs.existsSync(resolved) && fs.statSync(resolved).isFile();
+  let existsAsFile = false;
+  try {
+    existsAsFile = (await fs.promises.stat(resolved)).isFile();
+  } catch {
+    existsAsFile = false;
+  }
   if (!existsAsFile && normalized.startsWith('assets/')) return false;
 
   const target = existsAsFile ? resolved : path.join(baseDir, 'index.html');
-  if (!fs.existsSync(target)) return false;
+  let data: Buffer;
+  try {
+    data = await fs.promises.readFile(target);
+  } catch {
+    return false;
+  }
 
   const ext = path.extname(target).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
@@ -155,7 +186,6 @@ function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: 
     : ext === '.html'
       ? 'no-cache'
       : 'public, max-age=3600';
-  const data = fs.readFileSync(target);
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': data.length,
@@ -173,43 +203,48 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
   const checkRateLimit = createRateLimiter();
 
   const server = http.createServer((req, res) => {
-    applyCorsHeaders(res);
-
     const method = (req.method ?? 'GET').toUpperCase();
+
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      applyCorsHeaders(res, '');
+      sendJson(res, 400, { error: 'Malformed request URL', code: 'INVALID_URL' });
+      return;
+    }
+
+    applyCorsHeaders(res, url.pathname);
+
     if (method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
 
-    let url: URL;
-    try {
-      url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    } catch {
-      sendJson(res, 400, { error: 'Malformed request URL', code: 'INVALID_URL' });
-      return;
-    }
     const clientIp = resolveClientIp(req);
 
-    if (method === 'POST') {
-      const isAuthRoute =
-        url.pathname === '/api/auth/login' ||
-        url.pathname === '/api/auth/signup' ||
-        url.pathname === '/api/eval/token';
-      const isChatRoute = url.pathname === '/api/chat';
+    const isAuthRoute =
+      (method === 'POST' &&
+        (url.pathname === '/api/auth/login' ||
+          url.pathname === '/api/auth/signup' ||
+          url.pathname === '/api/eval/token' ||
+          url.pathname === '/api/auth/password')) ||
+      (method === 'PATCH' && url.pathname === '/api/auth/email') ||
+      (method === 'DELETE' && url.pathname === '/api/auth/account');
+    const isChatRoute = method === 'POST' && url.pathname === '/api/chat';
 
-      if (isAuthRoute || isChatRoute) {
-        const limit = isChatRoute
-          ? checkRateLimit(`chat:${clientIp}`, 30, 60_000)
-          : checkRateLimit(`auth:${clientIp}`, 60, 60_000);
-        if (!limit.allowed) {
-          res.setHeader('Retry-After', String(limit.retryAfterSec));
-          sendJson(res, 429, {
-            error: 'Too many requests, please retry later',
-            code: 'RATE_LIMITED'
-          });
-          return;
-        }
+    if (isAuthRoute || isChatRoute) {
+      const limit = isChatRoute
+        ? checkRateLimit(`chat:${clientIp}`, 30, 60_000)
+        : checkRateLimit(`auth:${clientIp}`, 60, 60_000);
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSec));
+        sendJson(res, 429, {
+          error: 'Too many requests, please retry later',
+          code: 'RATE_LIMITED'
+        });
+        return;
       }
     }
 
@@ -367,6 +402,17 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             }
           };
 
+          const abortController = new AbortController();
+          const onClose = () => {
+            if (!res.writableEnded) {
+              abortController.abort();
+            }
+          };
+          res.on('close', onClose);
+          if (res.destroyed && !res.writableEnded) {
+            abortController.abort();
+          }
+
           try {
             const result = await runGenieAgent({
               db,
@@ -376,6 +422,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
               message,
               threadId: requestedThreadId,
               forceNewThread,
+              signal: abortController.signal,
               callbacks: {
                 onDelta: (text) => emit('token', { text }),
                 onTrace: (trace) => emit('trace', trace)
@@ -392,10 +439,13 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
               estimatedCostUsd: result.estimatedCostUsd
             });
           } catch (err) {
-            emit('error', {
-              message: maskSensitiveTokens(err instanceof Error ? err.message : 'Agent error')
-            });
+            if (!abortController.signal.aborted) {
+              emit('error', {
+                message: maskSensitiveTokens(err instanceof Error ? err.message : 'Agent error')
+              });
+            }
           } finally {
+            res.off('close', onClose);
             if (!res.writableEnded) res.end();
           }
         } catch (err) {
@@ -415,7 +465,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       if (
         method === 'GET' &&
         !url.pathname.startsWith('/api/') &&
-        tryServeStatic(res, url.pathname, webDistDir)
+        (await tryServeStatic(res, url.pathname, webDistDir))
       ) {
         return;
       }
@@ -432,6 +482,9 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       }
     });
   });
+
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   return server;
 }

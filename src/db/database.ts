@@ -122,12 +122,19 @@ export async function createInMemoryDb(): Promise<DbClient> {
   return db;
 }
 
+export function resolvePgPoolMax(raw = process.env.PG_POOL_MAX): number {
+  if (raw === undefined || raw.trim() === '') return 10;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 10;
+  return Math.min(50, Math.max(1, Math.floor(parsed)));
+}
+
 export async function createDatabase(databaseUrl?: string, pgliteDir?: string): Promise<DbClient> {
   const url = databaseUrl?.trim();
   if (url) {
     const pool = new Pool({
       connectionString: url,
-      max: 5,
+      max: resolvePgPoolMax(),
       connectionTimeoutMillis: 10_000,
       idleTimeoutMillis: 10_000
     });
@@ -202,8 +209,12 @@ const SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS auth_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      expires_at TEXT
     );
+
+    ALTER TABLE auth_tokens
+      ADD COLUMN IF NOT EXISTS expires_at TEXT;
 
     CREATE TABLE IF NOT EXISTS restaurants (
       id TEXT PRIMARY KEY,

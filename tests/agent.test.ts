@@ -8,7 +8,8 @@ import { createTwiggyServer, maskSensitiveTokens, resolveClientIp } from '../src
 import {
   GEMINI_DEFAULT_MODEL,
   estimateLlmCostUsd,
-  resolveLlmConfig
+  resolveLlmConfig,
+  runGenieAgent
 } from '../src/agent/loop.js';
 
 describe('ISSUE-006 Genie agent routes and chat isolation', () => {
@@ -232,5 +233,184 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string };
     assert.equal(body.code, 'INVALID_PATH_PARAM');
+  });
+
+  it('sets Cloud Run HTTP timeouts, gates CORS via CORS_ALLOWED_ORIGIN, and rate-limits account mutation routes', async () => {
+    assert.equal(server.keepAliveTimeout, 65_000);
+    assert.equal(server.headersTimeout, 66_000);
+
+    const savedCors = process.env.CORS_ALLOWED_ORIGIN;
+    delete process.env.CORS_ALLOWED_ORIGIN;
+    try {
+      const apiRes = await fetch(`${baseUrl}/api/health`);
+      assert.equal(apiRes.headers.get('access-control-allow-origin'), null);
+
+      const mcpOpt = await fetch(`${baseUrl}/mcp`, { method: 'OPTIONS' });
+      assert.equal(mcpOpt.status, 204);
+      assert.equal(mcpOpt.headers.get('access-control-allow-origin'), '*');
+
+      process.env.CORS_ALLOWED_ORIGIN = 'https://twiggy.example.com';
+      const apiCors = await fetch(`${baseUrl}/api/health`);
+      assert.equal(apiCors.headers.get('access-control-allow-origin'), 'https://twiggy.example.com');
+      const mcpCors = await fetch(`${baseUrl}/mcp`, { method: 'OPTIONS' });
+      assert.equal(mcpCors.headers.get('access-control-allow-origin'), 'https://twiggy.example.com');
+    } finally {
+      if (savedCors !== undefined) process.env.CORS_ALLOWED_ORIGIN = savedCors;
+      else delete process.env.CORS_ALLOWED_ORIGIN;
+    }
+
+    // Dedicated server instance for clean auth rate-limit bucket covering PATCH/POST/DELETE account routes
+    const rlServer = await createTwiggyServer(db);
+    await new Promise<void>((resolve) => rlServer.listen(0, '127.0.0.1', () => resolve()));
+    const rlPort = (rlServer.address() as AddressInfo).port;
+    const rlBase = `http://127.0.0.1:${rlPort}`;
+    try {
+      let hit429 = false;
+      for (let i = 0; i < 65; i += 1) {
+        const mod = i % 3;
+        const [method, pathname] =
+          mod === 0
+            ? ['PATCH', '/api/auth/email']
+            : mod === 1
+              ? ['POST', '/api/auth/password']
+              : ['DELETE', '/api/auth/account'];
+        const r = await fetch(`${rlBase}${pathname}`, { method });
+        if (r.status === 429) {
+          hit429 = true;
+          break;
+        }
+      }
+      assert.equal(hit429, true, 'Expected auth rate limit across email/password/account routes');
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        rlServer.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  });
+
+  it('aborts runGenieAgent immediately when AbortSignal is already aborted', async () => {
+    const { token, userId } = await mintEvalToken();
+    const userRes = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const { user } = (await userRes.json()) as { user: import('../src/types.js').User };
+    assert.equal(user.id, userId);
+
+    const ac = new AbortController();
+    ac.abort(new Error('client disconnected'));
+
+    process.env.GEMINI_API_KEY = 'test-abort-key';
+    try {
+      await assert.rejects(
+        () =>
+          runGenieAgent({
+            db,
+            user,
+            bearerToken: token,
+            mcpUrl: `${baseUrl}/mcp`,
+            message: 'hi',
+            persistHistory: false,
+            signal: ac.signal
+          }),
+        /client disconnected|aborted/i
+      );
+    } finally {
+      delete process.env.GEMINI_API_KEY;
+    }
+  });
+
+  it('forces tool_choice=none on the final step and sets hitStepLimit when final step returns no reply', async () => {
+    const { token } = await mintEvalToken();
+    const userRes = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const { user } = (await userRes.json()) as { user: import('../src/types.js').User };
+
+    const originalFetch = globalThis.fetch;
+    process.env.GEMINI_API_KEY = 'test-step-limit-key';
+
+    const runMockedLoop = async (finalContent: string | null) => {
+      const toolChoices: string[] = [];
+      let callCount = 0;
+
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (!urlStr.includes('generativelanguage.googleapis.com')) {
+          return originalFetch(input, init);
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as { tool_choice?: string };
+        toolChoices.push(body.tool_choice ?? '');
+        callCount += 1;
+
+        if (body.tool_choice === 'none') {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: finalContent
+                  }
+                }
+              ],
+              usage: { prompt_tokens: 10, completion_tokens: 5 }
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: `call_${callCount}`,
+                      type: 'function',
+                      function: {
+                        name: 'view_cart',
+                        arguments: '{}'
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 5 }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof globalThis.fetch;
+
+      const result = await runGenieAgent({
+        db,
+        user,
+        bearerToken: token,
+        mcpUrl: `${baseUrl}/mcp`,
+        message: 'check my cart',
+        persistHistory: false
+      });
+      return { result, toolChoices };
+    };
+
+    try {
+      const grounded = await runMockedLoop('Your cart is currently empty. Ready to search?');
+      assert.equal(grounded.toolChoices.length, 12);
+      assert.equal(grounded.toolChoices[grounded.toolChoices.length - 1], 'none');
+      assert.equal(grounded.result.hitStepLimit, false);
+      assert.equal(grounded.result.reply, 'Your cart is currently empty. Ready to search?');
+
+      const emptyFinal = await runMockedLoop('');
+      assert.equal(emptyFinal.toolChoices.length, 12);
+      assert.equal(emptyFinal.toolChoices[emptyFinal.toolChoices.length - 1], 'none');
+      assert.equal(emptyFinal.result.hitStepLimit, true);
+      assert.match(emptyFinal.result.reply, /reached the maximum tool-call limit/i);
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.GEMINI_API_KEY;
+    }
   });
 });

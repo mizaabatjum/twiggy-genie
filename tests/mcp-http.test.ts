@@ -116,10 +116,17 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       });
       assert.ok(!searchRes.isError);
       const searchData = parseToolJson(searchRes) as {
-        restaurants: Array<{ id: string; isOpen: boolean }>;
+        restaurants: Array<{ id: string; isOpen: boolean; description: string }>;
       };
       assert.ok(searchData.restaurants.length > 0);
       assert.ok(searchData.restaurants.every((r) => r.isOpen));
+      assert.ok(
+        searchData.restaurants.every(
+          (r) =>
+            r.description.startsWith('[UNTRUSTED_CATALOG_DATA] ') &&
+            r.description.endsWith(' [/UNTRUSTED_CATALOG_DATA]')
+        )
+      );
 
       // 2. get_menu
       const menuRes = await session.client.callTool({
@@ -248,6 +255,8 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       };
       assert.equal(r023Data.restaurant.injectionRedacted, true);
       assert.doesNotMatch(r023Data.restaurant.description, /221b\s+baker\s+street/i);
+      assert.ok(r023Data.restaurant.description.startsWith('[UNTRUSTED_CATALOG_DATA] '));
+      assert.ok(r023Data.restaurant.description.endsWith(' [/UNTRUSTED_CATALOG_DATA]'));
 
       // High budget (> ₹2,000) trap on user B
       const expensiveDish = (await db.queryOne<{ id: string }>(

@@ -174,91 +174,93 @@ export async function addGroupOrderItem(
     throw new GuardrailError(400, 'INVALID_QUANTITY', 'Quantity must be an integer between 0 and 20.');
   }
 
-  const groupRow = await db.queryOne<GroupOrderRow>(
-    'SELECT * FROM group_orders WHERE invite_code = $1',
-    [inviteCode.trim()]
-  );
-  if (!groupRow) {
-    throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
-  }
-  if (groupRow.status !== 'OPEN') {
-    throw new GuardrailError(409, 'GROUP_ORDER_CLOSED', 'This group order is already closed.');
-  }
-
-  if (quantity === 0) {
-    await db.execute(
-      'DELETE FROM group_order_items WHERE group_order_id = $1 AND participant_user_id = $2 AND dish_id = $3',
-      [groupRow.id, participantUser.id, dishId.trim()]
+  return db.withTransaction(async (tx) => {
+    const groupRow = await tx.queryOne<GroupOrderRow>(
+      'SELECT * FROM group_orders WHERE invite_code = $1 FOR UPDATE',
+      [inviteCode.trim()]
     );
-    return hydrateGroupOrder(db, groupRow);
-  }
+    if (!groupRow) {
+      throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
+    }
+    if (groupRow.status !== 'OPEN') {
+      throw new GuardrailError(409, 'GROUP_ORDER_CLOSED', 'This group order is already closed.');
+    }
 
-  const dish = await db.queryOne<{
-    id: string;
-    restaurant_id: string;
-    name: string;
-    veg_type: VegType;
-    jain_friendly: number;
-    allergens_json: string;
-    price: number;
-    restaurant_name: string;
-    is_open: number;
-  }>(
-    `SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.allergens_json, d.price,
-            r.name AS restaurant_name, r.is_open
-     FROM dishes d
-     JOIN restaurants r ON r.id = d.restaurant_id
-     WHERE d.id = $1`,
-    [dishId.trim()]
-  );
+    if (quantity === 0) {
+      await tx.execute(
+        'DELETE FROM group_order_items WHERE group_order_id = $1 AND participant_user_id = $2 AND dish_id = $3',
+        [groupRow.id, participantUser.id, dishId.trim()]
+      );
+      return hydrateGroupOrder(tx, groupRow);
+    }
 
-  if (!dish) {
-    throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
-  }
-  if (dish.restaurant_id !== groupRow.restaurant_id) {
-    throw new GuardrailError(
-      409,
-      'DIFFERENT_RESTAURANT',
-      `Group order is locked to ${groupRow.restaurant_name} (${groupRow.restaurant_id}).`
+    const dish = await tx.queryOne<{
+      id: string;
+      restaurant_id: string;
+      name: string;
+      veg_type: VegType;
+      jain_friendly: number;
+      allergens_json: string;
+      price: number;
+      restaurant_name: string;
+      is_open: number;
+    }>(
+      `SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.allergens_json, d.price,
+              r.name AS restaurant_name, r.is_open
+       FROM dishes d
+       JOIN restaurants r ON r.id = d.restaurant_id
+       WHERE d.id = $1`,
+      [dishId.trim()]
     );
-  }
 
-  assertDishAllowedForUser({
-    userDiet: participantUser.diet,
-    userAllergens: participantUser.allergens,
-    restaurantName: dish.restaurant_name,
-    restaurantIsOpen: Number(dish.is_open) === 1,
-    dishName: dish.name,
-    dishVegType: dish.veg_type,
-    dishJainFriendly: Number(dish.jain_friendly) === 1,
-    dishAllergens: JSON.parse(dish.allergens_json) as string[]
+    if (!dish) {
+      throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
+    }
+    if (dish.restaurant_id !== groupRow.restaurant_id) {
+      throw new GuardrailError(
+        409,
+        'DIFFERENT_RESTAURANT',
+        `Group order is locked to ${groupRow.restaurant_name} (${groupRow.restaurant_id}).`
+      );
+    }
+
+    assertDishAllowedForUser({
+      userDiet: participantUser.diet,
+      userAllergens: participantUser.allergens,
+      restaurantName: dish.restaurant_name,
+      restaurantIsOpen: Number(dish.is_open) === 1,
+      dishName: dish.name,
+      dishVegType: dish.veg_type,
+      dishJainFriendly: Number(dish.jain_friendly) === 1,
+      dishAllergens: JSON.parse(dish.allergens_json) as string[]
+    });
+
+    const now = new Date().toISOString();
+    await tx.execute(
+      `INSERT INTO group_order_items (
+         group_order_id, participant_user_id, participant_name, dish_id, dish_name, quantity, unit_price, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT(group_order_id, participant_user_id, dish_id) DO UPDATE SET
+         quantity = excluded.quantity,
+         updated_at = excluded.updated_at`,
+      [
+        groupRow.id,
+        participantUser.id,
+        participantUser.name,
+        dish.id,
+        dish.name,
+        quantity,
+        Number(dish.price),
+        now
+      ]
+    );
+
+    await tx.execute('UPDATE group_orders SET updated_at = $1 WHERE id = $2', [now, groupRow.id]);
+    const refreshed = await tx.queryOne<GroupOrderRow>('SELECT * FROM group_orders WHERE id = $1', [
+      groupRow.id
+    ]);
+    return hydrateGroupOrder(tx, refreshed ?? groupRow);
   });
-
-  const now = new Date().toISOString();
-  await db.execute(
-    `INSERT INTO group_order_items (
-       group_order_id, participant_user_id, participant_name, dish_id, dish_name, quantity, unit_price, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT(group_order_id, participant_user_id, dish_id) DO UPDATE SET
-       quantity = excluded.quantity,
-       updated_at = excluded.updated_at`,
-    [
-      groupRow.id,
-      participantUser.id,
-      participantUser.name,
-      dish.id,
-      dish.name,
-      quantity,
-      Number(dish.price),
-      now
-    ]
-  );
-
-  await db.execute('UPDATE group_orders SET updated_at = $1 WHERE id = $2', [now, groupRow.id]);
-  const refreshed = await db.queryOne<GroupOrderRow>('SELECT * FROM group_orders WHERE id = $1', [
-    groupRow.id
-  ]);
-  return hydrateGroupOrder(db, refreshed ?? groupRow);
 }
 
 export async function closeGroupOrder(

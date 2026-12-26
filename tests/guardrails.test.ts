@@ -178,5 +178,23 @@ describe('ISSUE-003 Guardrails unit tests', () => {
     assert.equal(h1, h2);
     assert.equal(h1.length, 16);
     assert.notEqual(h1, hOtherUser);
+
+    const hp1 = computeCartHash(
+      'user_a',
+      [{ dishId: 'D0001', quantity: 2, unitPrice: 120 }],
+      280
+    );
+    const hpPriceChanged = computeCartHash(
+      'user_a',
+      [{ dishId: 'D0001', quantity: 2, unitPrice: 150 }],
+      280
+    );
+    const hpTotalChanged = computeCartHash(
+      'user_a',
+      [{ dishId: 'D0001', quantity: 2, unitPrice: 120 }],
+      340
+    );
+    assert.notEqual(hp1, hpPriceChanged);
+    assert.notEqual(hp1, hpTotalChanged);
   });
 });

@@ -408,73 +408,78 @@ export async function addToCart(
     throw new GuardrailError(400, 'INVALID_QUANTITY', 'Quantity must be an integer between 0 and 50.');
   }
 
-  if (quantity === 0) {
-    await db.execute('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [
-      user.id,
-      dishId
+  return db.withTransaction(async (tx) => {
+    // Serialize concurrent cart mutations for the same user.
+    await tx.queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+
+    if (quantity === 0) {
+      await tx.execute('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [
+        user.id,
+        dishId
+      ]);
+      return viewCart(tx, user);
+    }
+
+    const dRow = await tx.queryOne<DishRow>('SELECT * FROM dishes WHERE id = $1', [dishId]);
+    if (!dRow) {
+      throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
+    }
+    const dish = mapDish(dRow);
+
+    const rRow = await tx.queryOne<RestaurantRow>('SELECT * FROM restaurants WHERE id = $1', [
+      dish.restaurantId
     ]);
-    return viewCart(db, user);
-  }
-
-  const dRow = await db.queryOne<DishRow>('SELECT * FROM dishes WHERE id = $1', [dishId]);
-  if (!dRow) {
-    throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
-  }
-  const dish = mapDish(dRow);
-
-  const rRow = await db.queryOne<RestaurantRow>('SELECT * FROM restaurants WHERE id = $1', [
-    dish.restaurantId
-  ]);
-  if (!rRow) {
-    throw new GuardrailError(
-      404,
-      'RESTAURANT_NOT_FOUND',
-      `Restaurant '${dish.restaurantId}' not found.`
-    );
-  }
-  const restaurant = mapRestaurant(rRow);
-
-  assertDishAllowedForUser({
-    userDiet: user.diet,
-    userAllergens: user.allergens,
-    restaurantName: restaurant.name,
-    restaurantIsOpen: restaurant.isOpen,
-    dishName: dish.name,
-    dishVegType: dish.vegType,
-    dishJainFriendly: dish.jainFriendly,
-    dishAllergens: dish.allergens
-  });
-
-  const currentCart = await viewCart(db, user);
-  if (currentCart.restaurantId && currentCart.restaurantId !== restaurant.id) {
-    if (!options.replaceCart) {
+    if (!rRow) {
       throw new GuardrailError(
-        409,
-        'DIFFERENT_RESTAURANT',
-        `Your cart already has items from ${currentCart.restaurantName} (${currentCart.restaurantId}). Clear the cart or pass replaceCart: true to switch to ${restaurant.name}.`
+        404,
+        'RESTAURANT_NOT_FOUND',
+        `Restaurant '${dish.restaurantId}' not found.`
       );
     }
-    await db.execute('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
-  }
+    const restaurant = mapRestaurant(rRow);
 
-  const now = new Date().toISOString();
-  if (options.setAbsolute) {
-    await db.execute(
-      `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at`,
-      [user.id, dish.id, quantity, now]
-    );
-  } else {
-    await db.execute(
-      `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = cart_items.quantity + excluded.quantity, updated_at = excluded.updated_at`,
-      [user.id, dish.id, quantity, now]
-    );
-  }
+    assertDishAllowedForUser({
+      userDiet: user.diet,
+      userAllergens: user.allergens,
+      restaurantName: restaurant.name,
+      restaurantIsOpen: restaurant.isOpen,
+      dishName: dish.name,
+      dishVegType: dish.vegType,
+      dishJainFriendly: dish.jainFriendly,
+      dishAllergens: dish.allergens
+    });
 
-  return viewCart(db, user);
+    const currentCart = await viewCart(tx, user);
+    if (currentCart.restaurantId && currentCart.restaurantId !== restaurant.id) {
+      if (!options.replaceCart) {
+        throw new GuardrailError(
+          409,
+          'DIFFERENT_RESTAURANT',
+          `Your cart already has items from ${currentCart.restaurantName} (${currentCart.restaurantId}). Clear the cart or pass replaceCart: true to switch to ${restaurant.name}.`
+        );
+      }
+      await tx.execute('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
+    }
+
+    const now = new Date().toISOString();
+    if (options.setAbsolute) {
+      await tx.execute(
+        `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at`,
+        [user.id, dish.id, quantity, now]
+      );
+    } else {
+      await tx.execute(
+        `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = cart_items.quantity + excluded.quantity, updated_at = excluded.updated_at`,
+        [user.id, dish.id, quantity, now]
+      );
+    }
+
+    return viewCart(tx, user);
+  });
 }
 
 export async function clearCart(db: DbClient, user: User): Promise<CartSummary> {
@@ -512,7 +517,7 @@ export async function previewOrder(db: DbClient, user: User): Promise<OrderPrevi
     });
   }
 
-  const cartHash = computeCartHash(user.id, cart.items);
+  const cartHash = computeCartHash(user.id, cart.items, cart.total);
   const confirmationId = `cfm_${crypto.randomBytes(12).toString('hex')}`;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + PREVIEW_TTL_MS).toISOString();
@@ -597,8 +602,8 @@ export async function placeOrder(
       throw new GuardrailError(400, 'EMPTY_CART', 'Cart is empty.');
     }
 
-    const currentHash = computeCartHash(user.id, cart.items);
-    if (currentHash !== preview.cart_hash) {
+    const currentHash = computeCartHash(user.id, cart.items, cart.total);
+    if (currentHash !== preview.cart_hash || Math.abs(cart.total - Number(preview.total)) >= 0.01) {
       throw new GuardrailError(
         409,
         'CART_CHANGED_AFTER_PREVIEW',
@@ -694,11 +699,18 @@ async function advanceOrderLifecycle(db: DbClient, order: OrderRecord): Promise<
   const currentIdx = ORDER_LIFECYCLE.indexOf(order.status);
   if (targetIdx > currentIdx) {
     const now = new Date().toISOString();
-    await db.execute(
-      'UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4',
+    const affected = await db.execute(
+      "UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4 AND status NOT IN ('CANCELLED', 'DELIVERED')",
       [targetStatus, now, order.id, order.userId]
     );
-    return { ...order, status: targetStatus, updatedAt: now };
+    if (affected > 0) {
+      return { ...order, status: targetStatus, updatedAt: now };
+    }
+    const fresh = await db.queryOne<OrderRow>(
+      'SELECT * FROM orders WHERE id = $1 AND user_id = $2',
+      [order.id, order.userId]
+    );
+    return fresh ? mapOrderRow(fresh) : order;
   }
   return order;
 }
@@ -723,21 +735,30 @@ export async function cancelOrder(
   user: User,
   orderId: string
 ): Promise<OrderRecord> {
-  const order = await trackOrder(db, user, orderId);
-  if (order.status === 'CANCELLED') return order;
-  if (order.status === 'OUT_FOR_DELIVERY' || order.status === 'DELIVERED') {
-    throw new GuardrailError(
-      409,
-      'ORDER_CANNOT_BE_CANCELLED',
-      `Order '${orderId}' is already ${order.status} and cannot be cancelled.`
+  return db.withTransaction(async (tx) => {
+    const row = await tx.queryOne<OrderRow>(
+      'SELECT * FROM orders WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [orderId, user.id]
     );
-  }
-  const now = new Date().toISOString();
-  await db.execute(
-    "UPDATE orders SET status = 'CANCELLED', updated_at = $1 WHERE id = $2 AND user_id = $3",
-    [now, orderId, user.id]
-  );
-  return { ...order, status: 'CANCELLED', updatedAt: now };
+    if (!row) {
+      throw new GuardrailError(404, 'ORDER_NOT_FOUND', `Order '${orderId}' not found for this user.`);
+    }
+    const order = await advanceOrderLifecycle(tx, mapOrderRow(row));
+    if (order.status === 'CANCELLED') return order;
+    if (order.status === 'OUT_FOR_DELIVERY' || order.status === 'DELIVERED') {
+      throw new GuardrailError(
+        409,
+        'ORDER_CANNOT_BE_CANCELLED',
+        `Order '${orderId}' is already ${order.status} and cannot be cancelled.`
+      );
+    }
+    const now = new Date().toISOString();
+    await tx.execute(
+      "UPDATE orders SET status = 'CANCELLED', updated_at = $1 WHERE id = $2 AND user_id = $3 AND status NOT IN ('OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED')",
+      [now, orderId, user.id]
+    );
+    return { ...order, status: 'CANCELLED', updatedAt: now };
+  });
 }
 
 export async function listUserOrders(db: DbClient, user: User): Promise<OrderRecord[]> {

@@ -98,6 +98,7 @@ export interface AgentRunResult {
   promptTokens: number;
   completionTokens: number;
   estimatedCostUsd: number;
+  hitStepLimit: boolean;
 }
 
 interface LlmTool {
@@ -176,13 +177,18 @@ export function deriveThreadTitle(message: string): string {
 async function generateSmartThreadTitle(
   llm: ResolvedLlmConfig,
   userMessage: string,
-  assistantReply: string
+  assistantReply: string,
+  signal?: AbortSignal
 ): Promise<string> {
+  if (signal?.aborted) return deriveThreadTitle(userMessage);
   try {
+    const titleSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(2_500)])
+      : AbortSignal.timeout(2_500);
     const res = await fetch(llm.url, {
       method: 'POST',
       headers: llm.headers,
-      signal: AbortSignal.timeout(4_000),
+      signal: titleSignal,
       body: JSON.stringify({
         model: llm.model,
         temperature: 0.2,
@@ -679,28 +685,54 @@ function parseToolArgs(raw: string): Record<string, unknown> {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  const err = new Error('Request aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(createAbortError(signal));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError(signal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function fetchLlmWithRetry(
   url: string,
   init: RequestInit,
   maxRetries = 2,
-  totalBudgetMs = 75_000
+  totalBudgetMs = 75_000,
+  signal?: AbortSignal
 ): Promise<{ response: Response; payload: LlmResponse }> {
   const deadline = Date.now() + totalBudgetMs;
   let attempt = 0;
   while (true) {
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 500) {
       throw new Error('Upstream LLM request timed out before completing.');
     }
     const attemptTimeoutMs = Math.min(25_000, remainingMs);
+    const attemptSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)])
+      : AbortSignal.timeout(attemptTimeoutMs);
     try {
       const response = await fetch(url, {
         ...init,
-        signal: AbortSignal.timeout(attemptTimeoutMs)
+        signal: attemptSignal
       });
       const rawText = await response.text();
       let payload: LlmResponse = {};
@@ -724,14 +756,17 @@ async function fetchLlmWithRetry(
         return { response, payload };
       }
       attempt++;
-      await sleep(backoffMs);
+      await sleep(backoffMs, signal);
     } catch (err) {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
       if (attempt >= maxRetries || Date.now() + 1500 >= deadline) {
         throw err;
       }
       attempt++;
       const backoffMs = Math.min(10_000, Math.round(1500 * 2 ** attempt));
-      await sleep(Math.min(backoffMs, Math.max(0, deadline - Date.now() - 500)));
+      await sleep(Math.min(backoffMs, Math.max(0, deadline - Date.now() - 500)), signal);
     }
   }
 }
@@ -746,6 +781,7 @@ export async function runGenieAgent(params: {
   forceNewThread?: boolean;
   callbacks?: AgentCallbacks;
   persistHistory?: boolean;
+  signal?: AbortSignal;
 }): Promise<AgentRunResult> {
   const llm = resolveLlmConfig();
   if (!llm) {
@@ -811,20 +847,32 @@ export async function runGenieAgent(params: {
     ];
 
     let finalReply = '';
+    let hitStepLimit = false;
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-      const { response, payload } = await fetchLlmWithRetry(llm.url, {
-        method: 'POST',
-        headers: llm.headers,
-        body: JSON.stringify({
-          model: llm.model,
-          messages,
-          tools: llmTools,
-          tool_choice: 'auto',
-          temperature: 0.2,
-          reasoning_effort: 'low'
-        })
-      });
+      if (params.signal?.aborted) {
+        throw createAbortError(params.signal);
+      }
+
+      const isFinalStep = step === MAX_TOOL_STEPS - 1;
+      const { response, payload } = await fetchLlmWithRetry(
+        llm.url,
+        {
+          method: 'POST',
+          headers: llm.headers,
+          body: JSON.stringify({
+            model: llm.model,
+            messages,
+            tools: llmTools,
+            tool_choice: isFinalStep ? 'none' : 'auto',
+            temperature: 0.2,
+            reasoning_effort: 'low'
+          })
+        },
+        2,
+        75_000,
+        params.signal
+      );
 
       if (!response.ok) {
         const msg = payload.error?.message || `gemini HTTP ${response.status}`;
@@ -838,10 +886,19 @@ export async function runGenieAgent(params: {
       }
 
       const assistantMsg = payload.choices?.[0]?.message;
-      const toolCalls = assistantMsg?.tool_calls ?? [];
+      const trimmedContent = assistantMsg?.content?.trim() ?? '';
 
+      if (isFinalStep) {
+        if (trimmedContent) {
+          finalReply = trimmedContent;
+          params.callbacks?.onDelta?.(finalReply);
+        }
+        break;
+      }
+
+      const toolCalls = assistantMsg?.tool_calls ?? [];
       if (toolCalls.length === 0) {
-        finalReply = assistantMsg?.content?.trim() || 'Done.';
+        finalReply = trimmedContent || 'Done.';
         params.callbacks?.onDelta?.(finalReply);
         break;
       }
@@ -853,6 +910,9 @@ export async function runGenieAgent(params: {
       });
 
       for (const call of toolCalls) {
+        if (params.signal?.aborted) {
+          throw createAbortError(params.signal);
+        }
         const args = parseToolArgs(call.function.arguments);
         const start = Date.now();
         let result: { content?: unknown; isError?: boolean } = {};
@@ -938,7 +998,12 @@ export async function runGenieAgent(params: {
       }
     }
 
+    if (params.signal?.aborted) {
+      throw createAbortError(params.signal);
+    }
+
     if (!finalReply) {
+      hitStepLimit = true;
       finalReply =
         'I reached the maximum tool-call limit for this turn. Please check your cart and let me know how you would like to proceed.';
       params.callbacks?.onDelta?.(finalReply);
@@ -977,16 +1042,20 @@ export async function runGenieAgent(params: {
         traces,
         suggestedDishes
       );
-      if (history.length === 0) {
+      if (history.length === 0 && !params.signal?.aborted) {
         const titleThreadId = activeThreadId;
         const titleUserId = params.user.id;
         const titleMessage = params.message;
         const titleReply = finalReply;
         const fallbackTitle = deriveThreadTitle(titleMessage);
-        void (async () => {
-          try {
-            const smartTitle = await generateSmartThreadTitle(llm, titleMessage, titleReply);
-            if (smartTitle === fallbackTitle) return;
+        try {
+          const smartTitle = await generateSmartThreadTitle(
+            llm,
+            titleMessage,
+            titleReply,
+            params.signal
+          );
+          if (smartTitle !== fallbackTitle) {
             await params.db.execute(
               `UPDATE chat_threads SET title = $1, updated_at = $2
                WHERE id = $3 AND user_id = $4 AND (title = $5 OR title = $6)`,
@@ -999,10 +1068,10 @@ export async function runGenieAgent(params: {
                 DEFAULT_THREAD_TITLE
               ]
             );
-          } catch {
-            // Best-effort background title upgrade; fallback title is already saved.
           }
-        })();
+        } catch {
+          // Best-effort bounded title upgrade; fallback title is already saved.
+        }
       }
     }
 
@@ -1017,7 +1086,8 @@ export async function runGenieAgent(params: {
       estimatedCostUsd:
         reportedCostUsd !== null
           ? Math.round(reportedCostUsd * 1_000_000) / 1_000_000
-          : estimateLlmCostUsd(promptTokens, completionTokens, llm.model)
+          : estimateLlmCostUsd(promptTokens, completionTokens, llm.model),
+      hitStepLimit
     };
   } finally {
     await mcpClient.close().catch(() => undefined);

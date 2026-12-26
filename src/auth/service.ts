@@ -1,8 +1,15 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import type { DbClient } from '../db/database.js';
 import { CITY_CENTERS, type Diet, type User } from '../types.js';
 
+const scryptAsync = promisify(crypto.scrypt);
+
 export const VALID_DIETS: readonly Diet[] = ['veg', 'jain', 'eggetarian', 'nonveg'];
+export const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const EVAL_USER_TTL_MS = 24 * 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+const lastCleanupByDb = new WeakMap<DbClient, number>();
 
 const CITY_ALIASES: Record<string, string> = {
   bangalore: 'Bengaluru',
@@ -78,25 +85,61 @@ export interface ProfilePatch {
   budget?: unknown;
 }
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
-  return `${salt}:${derived}`;
+  const derived = (await scryptAsync(password, salt, 32)) as Buffer;
+  return `${salt}:${derived.toString('hex')}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   try {
-    const derived = crypto.scryptSync(password, salt, 32);
+    const derived = (await scryptAsync(password, salt, 32)) as Buffer;
     const stored = Buffer.from(keyHex, 'hex');
     if (derived.length !== stored.length) return false;
     return crypto.timingSafeEqual(derived, stored);
   } catch {
     return false;
   }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown; cause?: unknown };
+  if (e.code === '23505') return true;
+  if (typeof e.message === 'string' && /duplicate key value violates unique constraint/i.test(e.message)) {
+    return true;
+  }
+  if (e.cause && typeof e.cause === 'object' && e.cause !== err) {
+    return isUniqueViolation(e.cause);
+  }
+  return false;
+}
+
+export async function cleanupExpiredAuthAndEvalData(
+  db: DbClient,
+  options: { force?: boolean; nowMs?: number } = {}
+): Promise<boolean> {
+  const nowMs = options.nowMs ?? Date.now();
+  const lastRun = lastCleanupByDb.get(db) ?? 0;
+  if (!options.force && nowMs - lastRun < CLEANUP_INTERVAL_MS) {
+    return false;
+  }
+  lastCleanupByDb.set(db, nowMs);
+
+  const nowIso = new Date(nowMs).toISOString();
+  const evalCutoffIso = new Date(nowMs - EVAL_USER_TTL_MS).toISOString();
+
+  await db.execute(
+    'DELETE FROM auth_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1',
+    [nowIso]
+  );
+  await db.execute('DELETE FROM order_previews WHERE expires_at <= $1', [nowIso]);
+  await db.execute('DELETE FROM users WHERE is_eval = 1 AND created_at <= $1', [evalCutoffIso]);
+  return true;
 }
 
 function generateToken(): string {
@@ -240,10 +283,14 @@ function rowToUser(row: UserRow): User {
 
 async function issueToken(db: DbClient, userId: string): Promise<string> {
   const token = generateToken();
+  const nowMs = Date.now();
+  const createdAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + TOKEN_TTL_MS).toISOString();
   await db.execute(
-    'INSERT INTO auth_tokens (token, user_id, created_at) VALUES ($1, $2, $3)',
-    [token, userId, new Date().toISOString()]
+    'INSERT INTO auth_tokens (token, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)',
+    [token, userId, createdAt, expiresAt]
   );
+  await cleanupExpiredAuthAndEvalData(db, { nowMs }).catch(() => undefined);
   return token;
 }
 
@@ -265,15 +312,19 @@ export async function getUserById(db: DbClient, userId: string): Promise<User | 
 
 export async function getUserByToken(db: DbClient, token: string): Promise<User | null> {
   if (!token) return null;
-  const row = await db.queryOne<UserRow>(
+  const row = await db.queryOne<UserRow & { expires_at: string | null }>(
     `SELECT u.id, u.email, u.password_hash, u.name, u.city, u.address, u.lat, u.lng,
-            u.diet, u.allergens_json, u.budget, u.is_eval, u.created_at
+            u.diet, u.allergens_json, u.budget, u.is_eval, u.created_at, t.expires_at
      FROM auth_tokens t
      JOIN users u ON u.id = t.user_id
      WHERE t.token = $1`,
     [token]
   );
-  return row ? rowToUser(row) : null;
+  if (!row) return null;
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+    return null;
+  }
+  return rowToUser(row);
 }
 
 export async function requireUser(
@@ -311,7 +362,7 @@ export async function createEvalToken(
       ? input.address.trim().slice(0, 200)
       : `Central ${city}`;
   const createdAt = new Date().toISOString();
-  const passwordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+  const passwordHash = await hashPassword(crypto.randomBytes(24).toString('hex'));
 
   await db.execute(
     `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
@@ -357,13 +408,20 @@ export async function signupUser(
 
   const id = generateUserId('user');
   const createdAt = new Date().toISOString();
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPassword(password);
 
-  await db.execute(
-    `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12)`,
-    [id, email, passwordHash, name, city, address, lat, lng, diet, JSON.stringify(allergens), budget, createdAt]
-  );
+  try {
+    await db.execute(
+      `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12)`,
+      [id, email, passwordHash, name, city, address, lat, lng, diet, JSON.stringify(allergens), budget, createdAt]
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new AuthError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
+    }
+    throw err;
+  }
 
   const token = await issueToken(db, id);
   const user = await getUserById(db, id);
@@ -388,7 +446,7 @@ export async function loginUser(
     [email]
   );
 
-  if (!row || !verifyPassword(input.password, row.password_hash)) {
+  if (!row || !(await verifyPassword(input.password, row.password_hash))) {
     throw new AuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
 
@@ -484,7 +542,7 @@ async function verifyCurrentPassword(
   if (!row) {
     throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
   }
-  if (!verifyPassword(currentPassword, row.password_hash)) {
+  if (!(await verifyPassword(currentPassword, row.password_hash))) {
     throw new AuthError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect');
   }
   return row;
@@ -510,7 +568,14 @@ export async function changeUserEmail(
     throw new AuthError(409, 'EMAIL_TAKEN', 'An account with this email already exists');
   }
 
-  await db.execute('UPDATE users SET email = $1 WHERE id = $2', [nextEmail, userId]);
+  try {
+    await db.execute('UPDATE users SET email = $1 WHERE id = $2', [nextEmail, userId]);
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new AuthError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
+    }
+    throw err;
+  }
   const updated = await getUserById(db, userId);
   if (!updated) {
     throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
@@ -532,7 +597,7 @@ export async function changeUserPassword(
     throw new AuthError(400, 'INVALID_PASSWORD', 'New password is too long');
   }
 
-  const nextHash = hashPassword(input.newPassword);
+  const nextHash = await hashPassword(input.newPassword);
   await db.withTransaction(async (tx) => {
     await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [nextHash, userId]);
     await tx.execute('DELETE FROM auth_tokens WHERE user_id = $1 AND token <> $2', [

@@ -2,9 +2,17 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createInMemoryDb, type DbClient } from '../src/db/database.js';
+import { createInMemoryDb, resolvePgPoolMax, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { handleAuthRequest } from '../src/auth/routes.js';
+import {
+  AuthError,
+  changeUserEmail,
+  cleanupExpiredAuthAndEvalData,
+  hashPassword,
+  signupUser,
+  verifyPassword
+} from '../src/auth/service.js';
 import { CITY_CENTERS, type User } from '../src/types.js';
 
 interface JsonResponse<T = Record<string, unknown>> {
@@ -363,5 +371,106 @@ describe('ISSUE-002 Auth and per-user isolation', () => {
 
     const afterDel = await request('GET', '/api/profile', { token: token1 });
     assert.equal(afterDel.status, 401);
+  });
+
+  it('uses async scrypt hashing, enforces token expiry, prunes stale auth/eval data, clamps PG_POOL_MAX, and maps 23505 races to 409', async () => {
+    const hash = await hashPassword('secret-pass-123');
+    assert.equal(await verifyPassword('secret-pass-123', hash), true);
+    assert.equal(await verifyPassword('wrong-pass', hash), false);
+    assert.equal(await verifyPassword('secret-pass-123', 'malformed'), false);
+
+    assert.equal(resolvePgPoolMax(undefined), 10);
+    assert.equal(resolvePgPoolMax(''), 10);
+    assert.equal(resolvePgPoolMax('abc'), 10);
+    assert.equal(resolvePgPoolMax('0'), 1);
+    assert.equal(resolvePgPoolMax('-5'), 1);
+    assert.equal(resolvePgPoolMax('25'), 25);
+    assert.equal(resolvePgPoolMax('999'), 50);
+
+    // Expired token is rejected with 401
+    const evalRes = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', city: 'Bengaluru' }
+    });
+    assert.equal(evalRes.status, 200);
+    const expiredIso = new Date(Date.now() - 60_000).toISOString();
+    await db.execute('UPDATE auth_tokens SET expires_at = $1 WHERE token = $2', [
+      expiredIso,
+      evalRes.data.token
+    ]);
+    const expiredProfile = await request('GET', '/api/profile', { token: evalRes.data.token });
+    assert.equal(expiredProfile.status, 401);
+
+    // Stale eval user (>24h) and expired preview are pruned; fresh eval user and non-eval user survive
+    const staleEval = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', city: 'Pune' }
+    });
+    const freshEval = await request<{ token: string; user: User }>('POST', '/api/eval/token', {
+      body: { diet: 'veg', city: 'Delhi' }
+    });
+    const oldEvalIso = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    await db.execute('UPDATE users SET created_at = $1 WHERE id = $2', [
+      oldEvalIso,
+      staleEval.data.user.id
+    ]);
+    await db.execute(
+      `INSERT INTO order_previews (confirmation_id, user_id, cart_hash, total, requires_high_budget_confirm, expires_at, used_at, created_at)
+       VALUES ('cfm_expired_cleanup', $1, 'hash1234', 250, 0, $2, NULL, $2)`,
+      [freshEval.data.user.id, expiredIso]
+    );
+
+    const ran = await cleanupExpiredAuthAndEvalData(db, { force: true });
+    assert.equal(ran, true);
+
+    const staleTokenRow = await db.queryOne('SELECT token FROM auth_tokens WHERE token = $1', [
+      evalRes.data.token
+    ]);
+    assert.equal(staleTokenRow, null);
+    const staleUserRow = await db.queryOne('SELECT id FROM users WHERE id = $1', [
+      staleEval.data.user.id
+    ]);
+    assert.equal(staleUserRow, null);
+    const expiredPreviewRow = await db.queryOne(
+      "SELECT confirmation_id FROM order_previews WHERE confirmation_id = 'cfm_expired_cleanup'"
+    );
+    assert.equal(expiredPreviewRow, null);
+    const freshUserRow = await db.queryOne('SELECT id FROM users WHERE id = $1', [
+      freshEval.data.user.id
+    ]);
+    assert.ok(freshUserRow);
+    const demoUserRow = await db.queryOne("SELECT id FROM users WHERE id = 'user_demo'");
+    assert.ok(demoUserRow);
+
+    // Concurrent 23505 unique violation race maps to AuthError(409, 'EMAIL_EXISTS')
+    const raceDb: DbClient = {
+      ...db,
+      async queryOne<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        if (sql.includes('SELECT id FROM users WHERE LOWER(email)')) {
+          return null;
+        }
+        return db.queryOne<T>(sql, params);
+      },
+      async execute(sql: string, params?: readonly unknown[]) {
+        if (sql.startsWith('INSERT INTO users') || sql.startsWith('UPDATE users SET email')) {
+          const err = Object.assign(new Error('duplicate key value violates unique constraint'), {
+            code: '23505'
+          });
+          throw err;
+        }
+        return db.execute(sql, params);
+      }
+    };
+
+    await assert.rejects(
+      () => signupUser(raceDb, { email: 'race@example.com', password: 'password123' }),
+      (err: unknown) => err instanceof AuthError && err.status === 409 && err.code === 'EMAIL_EXISTS'
+    );
+    await assert.rejects(
+      () =>
+        changeUserEmail(raceDb, 'user_demo', {
+          currentPassword: 'twiggy123',
+          newEmail: 'race2@example.com'
+        }),
+      (err: unknown) => err instanceof AuthError && err.status === 409 && err.code === 'EMAIL_EXISTS'
+    );
   });
 });
