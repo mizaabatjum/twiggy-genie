@@ -1,4 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useReducer, useRef, useState } from 'react';
+import {
+  hasOpenOverlay,
+  INITIAL_OVERLAY_STATE,
+  overlayReducer
+} from './state/overlay.js';
 
 type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg';
 
@@ -597,8 +602,16 @@ export default function App() {
   const [profileError, setProfileError] = useState('');
   const [profileSaved, setProfileSaved] = useState(false);
 
-  const [railOpen, setRailOpen] = useState<boolean>(false);
-  const [preferencesModalOpen, setPreferencesModalOpen] = useState<boolean>(false);
+  const [overlay, dispatchOverlay] = useReducer(overlayReducer, INITIAL_OVERLAY_STATE);
+  const railOpen = overlay.drawer === 'cart';
+  const leftRailOpen = overlay.drawer === 'leftRail';
+  const preferencesModalOpen = overlay.modal?.kind === 'preferences';
+  const groupOrderModalOpen = overlay.modal?.kind === 'groupOrder';
+  const ordersModalOpen = overlay.modal?.kind === 'orders';
+  const accountModalOpen = overlay.modal?.kind === 'account';
+  const openPickerMsgId = overlay.modal?.kind === 'picker' ? overlay.modal.msgId : null;
+  const accountMenuOpen = overlay.menu === 'account';
+  const threadsMenuOpen = overlay.menu === 'threads';
 
   const [profileAddress, setProfileAddress] = useState('');
   const [profileCity, setProfileCity] = useState('Bengaluru');
@@ -608,13 +621,10 @@ export default function App() {
 
   const [contextCue, setContextCue] = useState<SuggestionContextView | null>(null);
   const [groupOrders, setGroupOrders] = useState<GroupOrderView[]>([]);
-  const [groupOrderModalOpen, setGroupOrderModalOpen] = useState(false);
-  const [ordersModalOpen, setOrdersModalOpen] = useState(false);
   const [groupOrderError, setGroupOrderError] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const [openPickerMsgId, setOpenPickerMsgId] = useState<string | null>(null);
   const [pickerDishes, setPickerDishes] = useState<SuggestedDish[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [selectedDishIds, setSelectedDishIds] = useState<string[]>([]);
@@ -631,8 +641,6 @@ export default function App() {
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accountModalTab, setAccountModalTab] = useState<'email' | 'password' | 'delete'>('email');
   const [accountCurrentPassword, setAccountCurrentPassword] = useState('');
   const [accountNewEmail, setAccountNewEmail] = useState('');
@@ -644,11 +652,9 @@ export default function App() {
 
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
-  const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
-  const [leftRailOpen, setLeftRailOpen] = useState(false);
   const [threadContextMenu, setThreadContextMenu] = useState<{
     thread: ChatThread;
     x: number;
@@ -733,7 +739,7 @@ export default function App() {
       if (!res.ok) return;
       const data = (await res.json()) as { messages?: ChatMessage[] };
       setMessages(data.messages ?? []);
-      setOpenPickerMsgId(null);
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
     } catch {
       // Keep current messages on transient network error
     }
@@ -788,7 +794,7 @@ export default function App() {
       const urlGroup = new URLSearchParams(window.location.search).get('group');
       if (urlGroup) {
         setJoinCode(urlGroup);
-        setRailOpen(true);
+        dispatchOverlay({ type: 'OPEN_DRAWER', drawer: 'cart' });
       }
     } catch {
       setSideError('Failed to reach backend server.');
@@ -891,55 +897,24 @@ export default function App() {
     window.speechSynthesis.speak(utter);
   };
 
+  const overlayOpen = hasOpenOverlay(overlay);
   useEffect(() => {
-    if (
-      !openPickerMsgId &&
-      !accountMenuOpen &&
-      !accountModalOpen &&
-      !preferencesModalOpen &&
-      !groupOrderModalOpen &&
-      !ordersModalOpen &&
-      !threadsMenuOpen &&
-      !leftRailOpen &&
-      !railOpen
-    ) {
-      return;
-    }
+    if (!overlayOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpenPickerMsgId(null);
-        setAccountMenuOpen(false);
-        setAccountModalOpen(false);
-        setPreferencesModalOpen(false);
-        setGroupOrderModalOpen(false);
-        setOrdersModalOpen(false);
-        setThreadsMenuOpen(false);
-        setLeftRailOpen(false);
-        setRailOpen(false);
-      }
+      if (e.key === 'Escape') dispatchOverlay({ type: 'CLOSE_ALL' });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    openPickerMsgId,
-    accountMenuOpen,
-    accountModalOpen,
-    preferencesModalOpen,
-    groupOrderModalOpen,
-    ordersModalOpen,
-    threadsMenuOpen,
-    leftRailOpen,
-    railOpen
-  ]);
+  }, [overlayOpen]);
 
   useEffect(() => {
     if (!accountMenuOpen && !threadsMenuOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
-        setAccountMenuOpen(false);
+        dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
       }
       if (threadsMenuRef.current && !threadsMenuRef.current.contains(e.target as Node)) {
-        setThreadsMenuOpen(false);
+        dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
       }
     };
     window.addEventListener('mousedown', onClickOutside);
@@ -1007,14 +982,14 @@ export default function App() {
   };
 
   const openAccountModal = (tab: 'email' | 'password' | 'delete' = 'email') => {
-    setAccountMenuOpen(false);
+    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
     setAccountModalTab(tab);
     setAccountCurrentPassword('');
     setAccountNewEmail(user?.email ?? '');
     setAccountNewPassword('');
     setAccountError('');
     setAccountSuccess('');
-    setAccountModalOpen(true);
+    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'account' } });
   };
 
   const handleChangeEmail = async (e: React.FormEvent) => {
@@ -1091,9 +1066,9 @@ export default function App() {
         setAccountError(data.error || 'Could not delete account.');
         return;
       }
-      setAccountModalOpen(false);
-      setGroupOrderModalOpen(false);
-      setOrdersModalOpen(false);
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' });
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'groupOrder' });
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'orders' });
       setGroupOrderError('');
       exitVoiceMode();
       localStorage.removeItem('twiggy_token');
@@ -1102,13 +1077,13 @@ export default function App() {
       setMessages([]);
       setThreads([]);
       setActiveThreadId(null);
-      setThreadsMenuOpen(false);
+      dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
       setThreadsError('');
       setCart(null);
       setOrders([]);
       setGroupOrders([]);
       setPreview(null);
-      setOpenPickerMsgId(null);
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
       setSideError('');
       setProfileError('');
       setEmail('demo@twiggy.local');
@@ -1121,13 +1096,8 @@ export default function App() {
   };
 
   const logout = async () => {
-    setAccountMenuOpen(false);
-    setAccountModalOpen(false);
-    setPreferencesModalOpen(false);
-    setGroupOrderModalOpen(false);
-    setOrdersModalOpen(false);
+    dispatchOverlay({ type: 'CLOSE_ALL' });
     setGroupOrderError('');
-    setThreadsMenuOpen(false);
     setThreadsError('');
     exitVoiceMode();
     if (token) {
@@ -1145,7 +1115,7 @@ export default function App() {
     setOrders([]);
     setGroupOrders([]);
     setPreview(null);
-    setOpenPickerMsgId(null);
+    dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
     setSideError('');
     setProfileError('');
   };
@@ -1157,10 +1127,10 @@ export default function App() {
     setRenamingThreadId(null);
     setActiveThreadId(null);
     setMessages([]);
-    setOpenPickerMsgId(null);
+    dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
     setThreadsTab('active');
-    setThreadsMenuOpen(false);
-    setLeftRailOpen(false);
+    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
+    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
   };
 
   const startRenameThread = (thread: ChatThread) => {
@@ -1199,8 +1169,8 @@ export default function App() {
     if (streaming) return;
     setThreadsError('');
     setActiveThreadId(thread.id);
-    setThreadsMenuOpen(false);
-    setLeftRailOpen(false);
+    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
+    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
     await loadThreadMessages(thread.id);
   };
 
@@ -1274,7 +1244,7 @@ export default function App() {
     const trimmed = text.trim();
     if (!trimmed || streaming || !token) return;
     setSideError('');
-    setOpenPickerMsgId(null);
+    dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
     setInput('');
     setStreaming(true);
 
@@ -1448,10 +1418,10 @@ export default function App() {
 
   const openDishPicker = async (msg: ChatMessage) => {
     if (openPickerMsgId === msg.id) {
-      setOpenPickerMsgId(null);
+      dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
       return;
     }
-    setOpenPickerMsgId(msg.id);
+    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'picker', msgId: msg.id } });
     setSelectedDishIds([]);
     setPickerStatus('');
 
@@ -1563,10 +1533,10 @@ export default function App() {
       }
     }
 
-    setRailOpen(true);
+    dispatchOverlay({ type: 'OPEN_DRAWER', drawer: 'cart' });
     setSelectedDishIds([]);
     setPickerStatus(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to your cart.`);
-    setTimeout(() => setOpenPickerMsgId(null), 900);
+    setTimeout(() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' }), 900);
   };
 
   const updateCartItem = async (dishId: string, nextQty: number) => {
@@ -2061,7 +2031,7 @@ export default function App() {
       {leftRailOpen && (
         <div
           aria-hidden="true"
-          onClick={() => setLeftRailOpen(false)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' })}
           className="xl:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
         />
       )}
@@ -2082,7 +2052,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setLeftRailOpen(false)}
+            onClick={() => dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' })}
             aria-label="Hide navigation sidebar"
             className="xl:hidden h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
           >
@@ -2231,7 +2201,7 @@ export default function App() {
               type="button"
               aria-expanded={accountMenuOpen}
               aria-haspopup="menu"
-              onClick={() => setAccountMenuOpen((v) => !v)}
+              onClick={() => dispatchOverlay({ type: 'TOGGLE_MENU', menu: 'account' })}
               className="w-full h-10 px-3 rounded-xl bg-[#0d0d13] hover:bg-zinc-900 border border-zinc-800/80 text-xs font-medium text-zinc-200 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -2284,9 +2254,9 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setAccountMenuOpen(false);
-                    setLeftRailOpen(false);
-                    setOrdersModalOpen(true);
+                    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
+                    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
+                    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'orders' } });
                   }}
                   className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
                 >
@@ -2319,12 +2289,12 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setAccountMenuOpen(false);
-                    setLeftRailOpen(false);
+                    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
+                    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
                     setProfileError('');
                     setProfileSaved(false);
                     if (user) syncProfileForm(user);
-                    setPreferencesModalOpen(true);
+                    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'preferences' } });
                   }}
                   className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
                 >
@@ -2352,7 +2322,7 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setLeftRailOpen(false);
+                    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
                     openAccountModal('email');
                   }}
                   className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
@@ -2406,7 +2376,7 @@ export default function App() {
           <div className="xl:hidden absolute top-4 left-4 z-10 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setLeftRailOpen((v) => !v)}
+              onClick={() => dispatchOverlay({ type: 'TOGGLE_DRAWER', drawer: 'leftRail' })}
               aria-expanded={leftRailOpen}
               aria-label={leftRailOpen ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'}
               title={leftRailOpen ? 'Hide sessions & menu' : 'Show sessions & menu'}
@@ -2431,7 +2401,7 @@ export default function App() {
           <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setRailOpen((v) => !v)}
+              onClick={() => dispatchOverlay({ type: 'TOGGLE_DRAWER', drawer: 'cart' })}
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Close cart' : 'Open cart'}
               className="h-10 sm:h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
@@ -2807,7 +2777,7 @@ export default function App() {
         {railOpen && (
           <div
             aria-hidden="true"
-            onClick={() => setRailOpen(false)}
+            onClick={() => dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'cart' })}
             className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
           />
         )}
@@ -2826,7 +2796,7 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setRailOpen(false)}
+                  onClick={() => dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'cart' })}
                   aria-label="Close cart"
                   className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
                 >
@@ -2859,7 +2829,7 @@ export default function App() {
                   aria-haspopup="dialog"
                   onClick={() => {
                     setGroupOrderError('');
-                    setGroupOrderModalOpen(true);
+                    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'groupOrder' } });
                   }}
                   className="shrink-0 w-full rounded-2xl border border-zinc-800/75 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
                 >
@@ -3133,7 +3103,7 @@ export default function App() {
       {ordersModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setOrdersModalOpen(false)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'orders' })}
         >
           <div
             role="dialog"
@@ -3151,7 +3121,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setOrdersModalOpen(false)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'orders' })}
                 aria-label="Close Orders"
                 className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
               >
@@ -3206,8 +3176,8 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                setOrdersModalOpen(false);
-                                setRailOpen(true);
+                                dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'orders' });
+                                dispatchOverlay({ type: 'OPEN_DRAWER', drawer: 'cart' });
                                 void editOrderInCart(order);
                               }}
                               className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
@@ -3236,7 +3206,7 @@ export default function App() {
       {groupOrderModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setGroupOrderModalOpen(false)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'groupOrder' })}
         >
           <div
             role="dialog"
@@ -3254,7 +3224,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setGroupOrderModalOpen(false)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'groupOrder' })}
                 aria-label="Close Group Order"
                 className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
               >
@@ -3366,7 +3336,7 @@ export default function App() {
       {preferencesModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setPreferencesModalOpen(false)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'preferences' })}
         >
           <form
             role="dialog"
@@ -3380,7 +3350,7 @@ export default function App() {
               <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
               <button
                 type="button"
-                onClick={() => setPreferencesModalOpen(false)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'preferences' })}
                 aria-label="Close preferences"
                 className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
@@ -3540,7 +3510,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setPreferencesModalOpen(false)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'preferences' })}
                 className="h-9 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
               >
                 Close
@@ -3553,7 +3523,7 @@ export default function App() {
       {openPickerMsgId && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setOpenPickerMsgId(null)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' })}
         >
           <div
             role="dialog"
@@ -3571,7 +3541,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setOpenPickerMsgId(null)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' })}
                 aria-label="Close dish selector"
                 className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
@@ -3655,7 +3625,7 @@ export default function App() {
               )}
               <button
                 type="button"
-                onClick={() => setOpenPickerMsgId(null)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' })}
                 className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
               >
                 Close
@@ -3668,7 +3638,7 @@ export default function App() {
       {accountModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setAccountModalOpen(false)}
+          onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' })}
         >
           <div
             role="dialog"
@@ -3706,7 +3676,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setAccountModalOpen(false)}
+                onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' })}
                 aria-label="Close account modal"
                 className="h-9 w-9 shrink-0 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors cursor-pointer flex items-center justify-center text-lg leading-none"
               >
@@ -3798,7 +3768,7 @@ export default function App() {
                 <div className="flex items-center justify-end gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setAccountModalOpen(false)}
+                    onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' })}
                     className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
                   >
                     Cancel
@@ -3851,7 +3821,7 @@ export default function App() {
                 <div className="flex items-center justify-end gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setAccountModalOpen(false)}
+                    onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' })}
                     className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
                   >
                     Cancel
@@ -3908,7 +3878,7 @@ export default function App() {
                 <div className="flex items-center justify-end gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setAccountModalOpen(false)}
+                    onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'account' })}
                     className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
                   >
                     Cancel
