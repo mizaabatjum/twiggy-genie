@@ -630,9 +630,11 @@ function buildSystemPrompt(
     '   - If the user is Jain, never add root vegetables or non-Jain items.',
     '   - If the user is eggetarian, vegetarian and egg dishes are allowed.',
     '   - Never recommend or add dishes containing any of the user allergens.',
-    '2. Clarification vs Action:',
-    '   - If the user gives a clear request ("order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"), DO NOT ask clarifying questions. Immediately search restaurants and add suitable dishes.',
-    '   - If the request is truly ambiguous ("something nice", "food", "surprise me"), ask ONE concise clarifying question.',
+    '2. Intent & Tool Discipline:',
+    '   - Greeting, casual chat, or general question: reply naturally in 1 to 2 short sentences. Call zero tools and do not push dishes.',
+    '   - Vague request ("something nice", "not sure", "food"): ask ONE brief question about mood, spice, cuisine, or budget.',
+    '   - Clear browse request ("spicy under ₹300"): search and recommend fits; do not auto-add to cart unless asked to add or order.',
+    '   - Explicit add/order/cart/track/cancel request: act immediately with the needed tools.',
     '3. Cart and Order Placement Flow:',
     '   - Adding items: Use search_restaurants to find an open restaurant, get_menu to inspect dishes, then add_to_cart.',
     '   - Twiggy enforces a single restaurant per cart. Clear or replace cart if switching restaurants.',
@@ -654,8 +656,8 @@ function buildSystemPrompt(
     '7. Language:',
     '   - Respond warmly in English or Hinglish depending on how the user greets you.',
     '8. Response Formatting (Concise Hybrid UI):',
-    '   - The app renders structured dish cards directly beneath your reply with price, spice, ETA, restaurant, diet, and + Add buttons.',
-    '   - Keep prose tight: write 1 to 2 short sentences summarizing why your picks fit the request, diet, and allergens. Do NOT repeat every dish as a long bullet list.',
+    '   - When presenting get_menu picks, the app renders dish cards beneath your reply with price, spice, ETA, restaurant, diet, and + Add buttons.',
+    '   - Keep prose natural and tight (1 to 2 short sentences). On browse turns, explain why the picks fit; do NOT repeat every dish as a bullet list.',
     '   - Avoid overusing dashes (-- or —). Use short sentences, colons, or bullet dots only when needed.',
     '   - Only show a **Breakdown** block (Subtotal, Delivery fee: ₹40, Total) when discussing an actual cart, preview, or placed order; skip example math on pure browse prompts.',
     '   - End with one short next step if helpful (zero filler closers).',
@@ -942,8 +944,14 @@ export async function runGenieAgent(params: {
       params.callbacks?.onDelta?.(finalReply);
     }
 
+    const nonBrowseTurn = traces.some((t) =>
+      t.tool === 'preview_order' ||
+      t.tool === 'place_order' ||
+      t.tool === 'track_order' ||
+      t.tool === 'cancel_order'
+    );
     const lowerReply = finalReply.toLowerCase();
-    const allSuggested = Array.from(suggestedMap.values());
+    const allSuggested = nonBrowseTurn ? [] : Array.from(suggestedMap.values());
     const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d[\d,]{1,6})\b/i);
     const explicitBudget = budgetMatch ? Number(budgetMatch[1].replace(/,/g, '')) : null;
     const budgetFiltered =
