@@ -552,59 +552,10 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
-  const [threadSortMode, setThreadSortMode] = useState<'auto' | 'manual'>(() =>
-    localStorage.getItem('twiggy_thread_sort') === 'manual' ? 'manual' : 'auto'
-  );
-  const [manualThreadOrder, setManualThreadOrder] = useState<string[]>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('twiggy_thread_order') || '[]') as unknown;
-      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
-
-  const setAndPersistSortMode = (mode: 'auto' | 'manual') => {
-    setThreadSortMode(mode);
-    localStorage.setItem('twiggy_thread_sort', mode);
-    if (mode === 'manual') {
-      const ids = threads.map((t) => t.id);
-      setManualThreadOrder((prev) => {
-        const kept = prev.filter((id) => ids.includes(id));
-        const missing = ids.filter((id) => !kept.includes(id));
-        const next = [...kept, ...missing];
-        localStorage.setItem('twiggy_thread_order', JSON.stringify(next));
-        return next;
-      });
-    }
-  };
-
-  const getOrderedThreads = (): ChatThread[] => {
-    const sortedAuto = [...threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    if (threadSortMode === 'auto') return sortedAuto;
-    const rank = new Map(manualThreadOrder.map((id, i) => [id, i]));
-    return sortedAuto.sort((a, b) => {
-      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
-      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
-      return ra !== rb ? ra - rb : b.updatedAt.localeCompare(a.updatedAt);
-    });
-  };
-
-  const moveThread = (threadId: string, direction: 'up' | 'down') => {
-    const orderedIds = getOrderedThreads().map((t) => t.id);
-    const idx = orderedIds.indexOf(threadId);
-    if (idx === -1) return;
-    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (swapIdx < 0 || swapIdx >= orderedIds.length) return;
-    const next = [...orderedIds];
-    [next[idx], next[swapIdx]] = [next[swapIdx]!, next[idx]!];
-    setManualThreadOrder(next);
-    localStorage.setItem('twiggy_thread_order', JSON.stringify(next));
-  };
 
   const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(
@@ -767,7 +718,8 @@ export default function App() {
       !preferencesModalOpen &&
       !groupOrderModalOpen &&
       !threadsMenuOpen &&
-      !leftRailOpen
+      !leftRailOpen &&
+      !railOpen
     ) {
       return;
     }
@@ -780,6 +732,7 @@ export default function App() {
         setGroupOrderModalOpen(false);
         setThreadsMenuOpen(false);
         setLeftRailOpen(false);
+        setRailOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -791,7 +744,8 @@ export default function App() {
     preferencesModalOpen,
     groupOrderModalOpen,
     threadsMenuOpen,
-    leftRailOpen
+    leftRailOpen,
+    railOpen
   ]);
 
   useEffect(() => {
@@ -1914,32 +1868,9 @@ export default function App() {
           </div>
         </div>
 
-        <div className="px-3 pb-2 shrink-0 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-zinc-500 pl-1">Threads</span>
-          <div className="inline-flex rounded-lg bg-[#050507] p-0.5">
-            <button
-              type="button"
-              onClick={() => setAndPersistSortMode('auto')}
-              className={`h-6 px-2 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
-                threadSortMode === 'auto'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              Auto
-            </button>
-            <button
-              type="button"
-              onClick={() => setAndPersistSortMode('manual')}
-              className={`h-6 px-2 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
-                threadSortMode === 'manual'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              Manual
-            </button>
-          </div>
+        <div className="px-4 pb-1.5 shrink-0 flex items-center justify-between">
+          <span className="text-[11px] font-medium text-zinc-500">Threads</span>
+          <span className="text-[10px] text-zinc-600 tabular-nums">{threads.length}</span>
         </div>
 
         {threadsError && (
@@ -1948,85 +1879,40 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
-          {(() => {
-            const visibleThreads = getOrderedThreads();
-            if (visibleThreads.length === 0) {
-              return (
-                <div className="px-3 py-6 text-center text-xs text-zinc-600">
-                  No threads yet.
-                </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-4">
+          <div className="space-y-1">
+            {(() => {
+              const visibleThreads = [...threads].sort((a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt)
               );
-            }
-            return visibleThreads.map((t, index) => {
-              const isActive = t.id === activeThreadId;
-              return (
-                <div
-                  key={t.id}
-                  className={`group rounded-xl px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
-                    isActive
-                      ? 'bg-zinc-800/80 text-zinc-50'
-                      : 'hover:bg-zinc-900/80 text-zinc-300'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleSelectThread(t)}
-                    className="min-w-0 flex-1 text-left cursor-pointer"
+              if (visibleThreads.length === 0) {
+                return (
+                  <div className="px-3 py-4 text-center text-xs text-zinc-600">
+                    No threads yet.
+                  </div>
+                );
+              }
+              return visibleThreads.map((t) => {
+                const isActive = t.id === activeThreadId;
+                return (
+                  <div
+                    key={t.id}
+                    className={`group rounded-xl px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
+                      isActive
+                        ? 'bg-zinc-800/80 text-zinc-50'
+                        : 'hover:bg-zinc-900/80 text-zinc-300'
+                    }`}
                   >
-                    <div className="text-xs font-medium truncate">{t.title}</div>
-                    <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
-                      {t.messageCount} {t.messageCount === 1 ? 'message' : 'messages'}
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {threadSortMode === 'manual' && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={index === 0}
-                          onClick={() => moveThread(t.id, 'up')}
-                          aria-label={`Move ${t.title} up`}
-                          title="Move up"
-                          className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="h-3 w-3"
-                            aria-hidden="true"
-                          >
-                            <path d="m18 15-6-6-6 6" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={index === visibleThreads.length - 1}
-                          onClick={() => moveThread(t.id, 'down')}
-                          aria-label={`Move ${t.title} down`}
-                          title="Move down"
-                          className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="h-3 w-3"
-                            aria-hidden="true"
-                          >
-                            <path d="m6 9 6 6 6-6" />
-                          </svg>
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleSelectThread(t)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <div className="text-xs font-medium truncate">{t.title}</div>
+                      <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
+                        {t.messageCount} {t.messageCount === 1 ? 'message' : 'messages'}
+                      </div>
+                    </button>
 
                     <button
                       type="button"
@@ -2034,7 +1920,7 @@ export default function App() {
                       onClick={() => void handleDeleteThread(t)}
                       aria-label={`Delete ${t.title}`}
                       title="Delete"
-                      className="h-7 w-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                      className="h-7 w-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -2052,10 +1938,81 @@ export default function App() {
                       </svg>
                     </button>
                   </div>
-                </div>
-              );
-            });
-          })()}
+                );
+              });
+            })()}
+          </div>
+
+          <section className="space-y-2">
+            <div className="px-1 flex items-center justify-between">
+              <span className="text-[11px] font-medium text-zinc-500">Orders</span>
+              <span className="text-[10px] text-zinc-600 tabular-nums">{orders.length}</span>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="px-3 py-3 text-center text-xs text-zinc-600 rounded-xl bg-[#050507]">
+                No orders yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {orders.map((order) => {
+                  const idx = LIFECYCLE.indexOf(order.status);
+                  const cancelled = order.status === 'CANCELLED';
+                  const canCancel = !cancelled && idx >= 0 && idx < 3;
+                  return (
+                    <div key={order.id} className="rounded-xl bg-[#0d0d13] p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-zinc-100 truncate">
+                          {order.restaurantName}
+                        </span>
+                        <span className="tabular-nums text-zinc-300 shrink-0">
+                          ₹{order.total}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-500">
+                        {order.id} · {order.status}
+                      </div>
+                      <div className="flex gap-1">
+                        {LIFECYCLE.map((step, i) => (
+                          <div
+                            key={step}
+                            title={step}
+                            className={`h-1 flex-1 rounded-full ${
+                              cancelled
+                                ? 'bg-red-500/70'
+                                : i <= idx
+                                  ? 'bg-emerald-500'
+                                  : 'bg-zinc-800'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      {canCancel && (
+                        <div className="pt-0.5 flex items-center gap-3">
+                          {order.items && order.items.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void editOrderInCart(order)}
+                              className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                            >
+                              Edit in cart
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void cancelOrderById(order.id)}
+                            className="text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
 
         <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -2172,8 +2129,12 @@ export default function App() {
                     className="h-3.5 w-3.5 text-zinc-400"
                     aria-hidden="true"
                   >
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <circle cx="9" cy="6" r="2" fill="#0d0d13" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <circle cx="15" cy="12" r="2" fill="#0d0d13" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                    <circle cx="11" cy="18" r="2" fill="#0d0d13" />
                   </svg>
                   <span>Preferences</span>
                 </button>
@@ -2200,7 +2161,7 @@ export default function App() {
                     <rect width="18" height="11" x="3" y="11" rx="2" />
                     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                   </svg>
-                  <span>Account & security</span>
+                  <span>Security</span>
                 </button>
 
                 <button
@@ -2258,14 +2219,13 @@ export default function App() {
             </button>
           </div>
 
-          <div className="lg:hidden absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
+          <div className="absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
               aria-expanded={railOpen}
-              aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
-              title={railOpen ? 'Hide Cart & Orders' : 'Show Cart & Orders'}
-              className="h-10 w-10 rounded-xl border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+              aria-label={railOpen ? 'Close cart' : 'Open cart'}
+              className="h-9 px-3 rounded-full border border-zinc-800/90 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -2274,13 +2234,19 @@ export default function App() {
                 strokeWidth="1.9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="h-4 w-4"
+                className="h-3.5 w-3.5 text-zinc-300"
                 aria-hidden="true"
               >
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M15 3v18" />
-                {railOpen ? <path d="m10 9 3 3-3 3" /> : <path d="m11 15-3-3 3-3" />}
+                <circle cx="9" cy="21" r="1" />
+                <circle cx="20" cy="21" r="1" />
+                <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
               </svg>
+              <span>Cart</span>
+              {(cart?.itemCount ?? 0) > 0 && (
+                <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
+                  {cart?.itemCount}
+                </span>
+              )}
             </button>
           </div>
 
@@ -2514,43 +2480,60 @@ export default function App() {
           <div
             aria-hidden="true"
             onClick={() => setRailOpen(false)}
-            className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+            className="fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
           />
         )}
         <aside
+          aria-label="Cart"
           className={`${
             railOpen ? 'flex' : 'hidden'
-          } lg:flex fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none`}
+          } fixed inset-y-0 right-0 z-40 flex-col w-[min(360px,92vw)] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl`}
         >
-              <div className="lg:hidden shrink-0 h-12 px-3 pt-2 flex items-center justify-end bg-[#09090d]">
+              <div className="shrink-0 h-14 px-4 flex items-center justify-between bg-[#09090d]">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
+                  <span className="text-xs text-zinc-500 tabular-nums">
+                    {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setRailOpen(false)}
-                  aria-label="Close side panel"
-                  className="h-10 w-10 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Close cart"
+                  className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
                 >
-                  ×
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
                 </button>
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto flex flex-col pb-[env(safe-area-inset-bottom)]">
             {sideError && (
-              <div className="mx-3 mt-3 shrink-0 rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
+              <div className="mx-3 mt-1 mb-2 shrink-0 rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
                 {sideError}
               </div>
             )}
 
-              <div className="flex flex-col gap-2.5 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <div className="flex flex-col gap-2.5 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
-                    <span className="text-xs text-zinc-500 tabular-nums">
-                      {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
-                    </span>
-                  </div>
+                  {(!cart || cart.items.length === 0) && (
+                    <div className="py-6 text-center text-xs text-zinc-500">
+                      Your cart is empty. Ask Genie for safe menu options.
+                    </div>
+                  )}
 
                   {cart && cart.items.length > 0 && (
-                    <div className="mt-3">
+                    <div>
                       <div className="text-xs text-zinc-400 mb-2">
                         {cart.restaurantName} · ETA ~{cart.etaMinutes} min
                       </div>
@@ -2718,73 +2701,6 @@ export default function App() {
                           </button>
                         </div>
                       )}
-                    </div>
-                  )}
-                </section>
-
-                <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
-                    <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
-                  </div>
-
-                  {orders.length > 0 && (
-                    <div className="mt-3 space-y-3">
-                      {orders.map((order) => {
-                        const idx = LIFECYCLE.indexOf(order.status);
-                        const cancelled = order.status === 'CANCELLED';
-                        const canCancel = !cancelled && idx >= 0 && idx < 3;
-                        return (
-                          <div key={order.id} className="rounded-xl bg-[#07070b] p-3">
-                            <div className="flex items-center justify-between text-sm gap-2">
-                              <span className="font-medium text-zinc-100 truncate">
-                                {order.restaurantName}
-                              </span>
-                              <span className="tabular-nums text-zinc-200 shrink-0">
-                                ₹{order.total}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
-                              {order.id} · {order.status}
-                            </div>
-                            <div className="mt-2 flex gap-1">
-                              {LIFECYCLE.map((step, i) => (
-                                <div
-                                  key={step}
-                                  title={step}
-                                  className={`h-1.5 flex-1 rounded-full ${
-                                    cancelled
-                                      ? 'bg-red-500/70'
-                                      : i <= idx
-                                        ? 'bg-emerald-500'
-                                        : 'bg-zinc-800'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                            {canCancel && (
-                              <div className="mt-2 flex items-center gap-3">
-                                {order.items && order.items.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void editOrderInCart(order)}
-                                    className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                                  >
-                                    Edit in cart
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => void cancelOrderById(order.id)}
-                                  className="text-xs text-red-400 hover:text-red-300 cursor-pointer"
-                                >
-                                  Cancel order
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
                     </div>
                   )}
                 </section>
