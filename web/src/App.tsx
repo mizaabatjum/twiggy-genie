@@ -758,10 +758,9 @@ export default function App() {
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
           } else if (eventName === 'done' && isSuggestedDishArray(payload.suggestedDishes)) {
+            const suggested = payload.suggestedDishes;
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId ? { ...m, suggestedDishes: payload.suggestedDishes } : m
-              )
+              prev.map((m) => (m.id === assistantId ? { ...m, suggestedDishes: suggested } : m))
             );
           } else if (eventName === 'error') {
             const msg = formatErrorCopy(String(payload.message ?? 'Agent error.'));
