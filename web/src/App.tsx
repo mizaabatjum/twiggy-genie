@@ -1922,9 +1922,6 @@ export default function App() {
                       className="min-w-0 flex-1 text-left cursor-pointer"
                     >
                       <div className="text-xs font-medium truncate">{t.title}</div>
-                      <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
-                        {t.messageCount} {t.messageCount === 1 ? 'message' : 'messages'}
-                      </div>
                     </button>
 
                     <button
