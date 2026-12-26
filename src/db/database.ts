@@ -129,7 +129,7 @@ export async function createDatabase(databaseUrl?: string, pgliteDir?: string): 
       connectionString: url,
       max: 5,
       connectionTimeoutMillis: 10_000,
-      idleTimeoutMillis: 30_000
+      idleTimeoutMillis: 10_000
     });
     pool.on('error', (err) => {
       console.error('Unexpected idle PostgreSQL client error:', err.message);

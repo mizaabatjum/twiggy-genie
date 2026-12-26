@@ -914,11 +914,21 @@ export async function runGenieAgent(params: {
         traces
       );
       if (history.length === 0) {
-        const smartTitle = await generateSmartThreadTitle(llm, params.message, finalReply);
-        await params.db.execute(
-          `UPDATE chat_threads SET title = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
-          [smartTitle, new Date().toISOString(), activeThreadId, params.user.id]
-        );
+        const titleThreadId = activeThreadId;
+        const titleUserId = params.user.id;
+        const titleMessage = params.message;
+        const titleReply = finalReply;
+        void (async () => {
+          try {
+            const smartTitle = await generateSmartThreadTitle(llm, titleMessage, titleReply);
+            await params.db.execute(
+              `UPDATE chat_threads SET title = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
+              [smartTitle, new Date().toISOString(), titleThreadId, titleUserId]
+            );
+          } catch {
+            // Best-effort background title upgrade; fallback title is already saved.
+          }
+        })();
       }
     }
 
