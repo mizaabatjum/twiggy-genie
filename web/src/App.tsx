@@ -687,6 +687,8 @@ export default function App() {
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [quickAddState, setQuickAddState] = useState<Record<string, 'adding' | 'added'>>({});
+  const [quickAddError, setQuickAddError] = useState<{ msgId: string; text: string } | null>(null);
 
   const [accountModalTab, setAccountModalTab] = useState<'email' | 'password' | 'delete'>('email');
   const [accountCurrentPassword, setAccountCurrentPassword] = useState('');
@@ -1584,6 +1586,48 @@ export default function App() {
     setSelectedDishIds([]);
     setPickerStatus(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to your cart.`);
     setTimeout(() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' }), 900);
+  };
+
+  const addQuickDishToCart = async (msgId: string, dish: SuggestedDish) => {
+    setSideError('');
+    setQuickAddError(null);
+    setPreview(null);
+    setHighBudgetConfirmed(false);
+    setQuickAddState((prev) => ({ ...prev, [dish.dishId]: 'adding' }));
+    try {
+      const res = await fetch('/api/cart/items', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ dishId: dish.dishId, quantity: 1 })
+      });
+      const data = (await res.json()) as CartSummary & { error?: string };
+      if (!res.ok) {
+        setQuickAddState((prev) => {
+          const next = { ...prev };
+          delete next[dish.dishId];
+          return next;
+        });
+        setQuickAddError({ msgId, text: data.error || 'Could not add dish to cart.' });
+        return;
+      }
+      setCart(data);
+      setQuickAddState((prev) => ({ ...prev, [dish.dishId]: 'added' }));
+      setTimeout(() => {
+        setQuickAddState((prev) => {
+          if (prev[dish.dishId] !== 'added') return prev;
+          const next = { ...prev };
+          delete next[dish.dishId];
+          return next;
+        });
+      }, 1600);
+    } catch {
+      setQuickAddState((prev) => {
+        const next = { ...prev };
+        delete next[dish.dishId];
+        return next;
+      });
+      setQuickAddError({ msgId, text: 'Network error while adding dish.' });
+    }
   };
 
   const updateCartItem = async (dishId: string, nextQty: number) => {
@@ -2552,9 +2596,81 @@ export default function App() {
                               </div>
                             )}
 
+                            {!m.isError &&
+                              m.content &&
+                              m.suggestedDishes &&
+                              m.suggestedDishes.length > 0 &&
+                              canShowAddToCart(m) && (
+                                <div className="space-y-2 pt-0.5">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {m.suggestedDishes.slice(0, 4).map((dish) => {
+                                      const addStatus = quickAddState[dish.dishId];
+                                      const dietDotClass =
+                                        dish.vegType === 'veg'
+                                          ? 'bg-emerald-400'
+                                          : dish.vegType === 'egg'
+                                            ? 'bg-amber-300'
+                                            : 'bg-rose-400';
+                                      return (
+                                        <div
+                                          key={dish.dishId}
+                                          className="tg-rim rounded-xl border border-white/[0.08] bg-zinc-950/70 px-3 py-2.5 flex items-center justify-between gap-2.5"
+                                        >
+                                          <div className="min-w-0 flex-1 space-y-0.5">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                              <span
+                                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${dietDotClass}`}
+                                                aria-hidden="true"
+                                              />
+                                              <span className="truncate text-[13px] font-medium text-zinc-100">
+                                                {dish.dishName}
+                                              </span>
+                                            </div>
+                                            <div className="truncate text-[11px] text-zinc-400">
+                                              {dish.restaurantName}
+                                            </div>
+                                            <div className="text-[11px] text-zinc-500 tabular-nums">
+                                              {dish.etaMinutes} min · Spice {dish.spiceLevel}/5
+                                              {dish.jainFriendly ? ' · Jain' : ''}
+                                            </div>
+                                          </div>
+                                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                            <span className="text-xs font-semibold text-zinc-100 tabular-nums">
+                                              ₹{dish.price}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              disabled={streaming || addStatus === 'adding'}
+                                              onClick={() => void addQuickDishToCart(m.id, dish)}
+                                              className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                                                addStatus === 'added'
+                                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                                                  : 'bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-zinc-950'
+                                              }`}
+                                            >
+                                              {addStatus === 'adding'
+                                                ? 'Adding'
+                                                : addStatus === 'added'
+                                                  ? 'Added'
+                                                  : '+ Add'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                  {quickAddError?.msgId === m.id && (
+                                    <p className="text-xs text-red-300">{quickAddError.text}</p>
+                                  )}
+                                </div>
+                              )}
+
                             {(canShowAddToCart(m) || (m.content && m.createdAt) || (m.content && !streaming)) && (
                               <div className="pt-0.5 flex items-center gap-3 flex-wrap">
-                                {canShowAddToCart(m) && (
+                                {canShowAddToCart(m) &&
+                                  (!m.suggestedDishes ||
+                                    m.suggestedDishes.length === 0 ||
+                                    m.suggestedDishes.length > 4) && (
                                   <button
                                     type="button"
                                     disabled={streaming}
@@ -2576,7 +2692,11 @@ export default function App() {
                                       <circle cx="20" cy="21" r="1" />
                                       <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
                                     </svg>
-                                    <span>Add to Cart</span>
+                                    <span>
+                                      {m.suggestedDishes && m.suggestedDishes.length > 4
+                                        ? `View all (${m.suggestedDishes.length})`
+                                        : 'Add to Cart'}
+                                    </span>
                                   </button>
                                 )}
                                 {m.content && m.createdAt && (
