@@ -1955,34 +1955,41 @@ export default function App() {
               });
             })()}
           </div>
+        </div>
 
-          <section className="space-y-2">
-            <div className="px-1 flex items-center justify-between">
-              <span className="text-[11px] font-medium text-zinc-500">Orders</span>
-              <span className="text-[10px] text-zinc-600 tabular-nums">{orders.length}</span>
+        <div className="shrink-0 p-3 space-y-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-emerald-300">Orders</span>
+              <span className="text-[10px] font-medium text-emerald-400/80 tabular-nums">
+                {orders.length}
+              </span>
             </div>
 
             {orders.length === 0 ? (
-              <div className="px-3 py-3 text-center text-xs text-zinc-600 rounded-xl bg-[#050507]">
+              <div className="py-1.5 text-[11px] text-emerald-200/55">
                 No orders yet.
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
                 {orders.map((order) => {
                   const idx = LIFECYCLE.indexOf(order.status);
                   const cancelled = order.status === 'CANCELLED';
                   const canCancel = !cancelled && idx >= 0 && idx < 3;
                   return (
-                    <div key={order.id} className="rounded-xl bg-[#0d0d13] p-2.5 space-y-1.5">
+                    <div
+                      key={order.id}
+                      className="rounded-xl bg-[#070b09]/85 border border-emerald-500/15 p-2.5 space-y-1.5"
+                    >
                       <div className="flex items-center justify-between text-xs gap-2">
                         <span className="font-medium text-zinc-100 truncate">
                           {order.restaurantName}
                         </span>
-                        <span className="tabular-nums text-zinc-300 shrink-0">
+                        <span className="tabular-nums text-emerald-300 shrink-0">
                           ₹{order.total}
                         </span>
                       </div>
-                      <div className="font-mono text-[10px] text-zinc-500">
+                      <div className="font-mono text-[10px] text-zinc-400">
                         {order.id} · {order.status}
                       </div>
                       <div className="flex gap-1">
@@ -1994,8 +2001,8 @@ export default function App() {
                               cancelled
                                 ? 'bg-red-500/70'
                                 : i <= idx
-                                  ? 'bg-emerald-500'
-                                  : 'bg-zinc-800'
+                                  ? 'bg-emerald-400'
+                                  : 'bg-emerald-950'
                             }`}
                           />
                         ))}
@@ -2006,7 +2013,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => void editOrderInCart(order)}
-                              className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                              className="text-[11px] text-emerald-300 hover:text-emerald-200 cursor-pointer"
                             >
                               Edit in cart
                             </button>
@@ -2026,9 +2033,7 @@ export default function App() {
               </div>
             )}
           </section>
-        </div>
 
-        <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div ref={accountMenuRef} className="relative">
             <button
               type="button"
