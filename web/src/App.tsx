@@ -508,6 +508,8 @@ export default function App() {
 
   const [contextCue, setContextCue] = useState<SuggestionContextView | null>(null);
   const [groupOrders, setGroupOrders] = useState<GroupOrderView[]>([]);
+  const [groupOrderModalOpen, setGroupOrderModalOpen] = useState(false);
+  const [groupOrderError, setGroupOrderError] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
@@ -651,18 +653,27 @@ export default function App() {
   }, [messages, streaming]);
 
   useEffect(() => {
-    if (!openPickerMsgId && !accountMenuOpen && !accountModalOpen && !preferencesModalOpen) return;
+    if (
+      !openPickerMsgId &&
+      !accountMenuOpen &&
+      !accountModalOpen &&
+      !preferencesModalOpen &&
+      !groupOrderModalOpen
+    ) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenPickerMsgId(null);
         setAccountMenuOpen(false);
         setAccountModalOpen(false);
         setPreferencesModalOpen(false);
+        setGroupOrderModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPickerMsgId, accountMenuOpen, accountModalOpen, preferencesModalOpen]);
+  }, [openPickerMsgId, accountMenuOpen, accountModalOpen, preferencesModalOpen, groupOrderModalOpen]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -821,6 +832,8 @@ export default function App() {
         return;
       }
       setAccountModalOpen(false);
+      setGroupOrderModalOpen(false);
+      setGroupOrderError('');
       exitVoiceMode();
       localStorage.removeItem('twiggy_token');
       setToken(null);
@@ -846,6 +859,8 @@ export default function App() {
     setAccountMenuOpen(false);
     setAccountModalOpen(false);
     setPreferencesModalOpen(false);
+    setGroupOrderModalOpen(false);
+    setGroupOrderError('');
     exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
@@ -1341,10 +1356,10 @@ export default function App() {
 
   const startGroupOrder = async () => {
     if (!cart?.restaurantId) {
-      setSideError('Add at least one dish to start a group order from that restaurant.');
+      setGroupOrderError('Add at least one dish to start a group order from that restaurant.');
       return;
     }
-    setSideError('');
+    setGroupOrderError('');
     try {
       const res = await fetch('/api/group-orders', {
         method: 'POST',
@@ -1353,12 +1368,12 @@ export default function App() {
       });
       const data = (await res.json()) as GroupOrderView & { error?: string };
       if (!res.ok) {
-        setSideError(data.error || 'Could not start group order.');
+        setGroupOrderError(data.error || 'Could not start group order.');
         return;
       }
       await refreshCartAndOrders();
     } catch {
-      setSideError('Network error while starting group order.');
+      setGroupOrderError('Network error while starting group order.');
     }
   };
 
@@ -1366,14 +1381,14 @@ export default function App() {
     e.preventDefault();
     const code = joinCode.trim();
     if (!code) return;
-    setSideError('');
+    setGroupOrderError('');
     try {
       const res = await fetch(`/api/group-orders/${encodeURIComponent(code)}`, {
         headers: authHeaders()
       });
       const data = (await res.json()) as GroupOrderView & { error?: string };
       if (!res.ok) {
-        setSideError(data.error || 'Group order not found.');
+        setGroupOrderError(data.error || 'Group order not found.');
         return;
       }
       setGroupOrders((prev) =>
@@ -1381,12 +1396,12 @@ export default function App() {
       );
       setJoinCode('');
     } catch {
-      setSideError('Network error while joining group order.');
+      setGroupOrderError('Network error while joining group order.');
     }
   };
 
   const closeGroupOrderByHost = async (inviteCode: string) => {
-    setSideError('');
+    setGroupOrderError('');
     try {
       const res = await fetch(`/api/group-orders/${encodeURIComponent(inviteCode)}/close`, {
         method: 'POST',
@@ -1394,12 +1409,12 @@ export default function App() {
       });
       const data = (await res.json()) as GroupOrderView & { error?: string };
       if (!res.ok) {
-        setSideError(data.error || 'Could not close group order.');
+        setGroupOrderError(data.error || 'Could not close group order.');
         return;
       }
       await refreshCartAndOrders();
     } catch {
-      setSideError('Network error while closing group order.');
+      setGroupOrderError('Network error while closing group order.');
     }
   };
 
@@ -1576,7 +1591,42 @@ export default function App() {
           </span>
         </span>
 
-        <div ref={accountMenuRef} className="relative">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={groupOrderModalOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              setGroupOrderError('');
+              setGroupOrderModalOpen(true);
+            }}
+            className="h-9 px-3 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 text-zinc-400"
+              aria-hidden="true"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+            <span>Group Order</span>
+            {groupOrders.some((g) => g.status === 'OPEN') && (
+              <span className="ml-0.5 text-[10px] font-semibold tabular-nums text-emerald-300">
+                {groupOrders.filter((g) => g.status === 'OPEN').length}
+              </span>
+            )}
+          </button>
+
+          <div ref={accountMenuRef} className="relative">
           <button
             type="button"
             aria-expanded={accountMenuOpen}
@@ -1702,6 +1752,7 @@ export default function App() {
               </button>
             </div>
           )}
+          </div>
         </div>
       </header>
 
@@ -2226,94 +2277,137 @@ export default function App() {
                     </div>
                   )}
                 </section>
-
-                <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-zinc-100">Group Order</h3>
-                    {cart?.restaurantId ? (
-                      <button
-                        type="button"
-                        onClick={() => void startGroupOrder()}
-                        className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                      >
-                        Start link
-                      </button>
-                    ) : (
-                      <span className="text-xs text-zinc-500 tabular-nums">
-                        {groupOrders.length}
-                      </span>
-                    )}
-                  </div>
-
-                  {groupOrders.length > 0 && (
-                    <div className="mt-3 space-y-2.5">
-                      {groupOrders.map((g) => (
-                        <div key={g.id} className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
-                          <div className="flex items-center justify-between text-xs gap-2">
-                            <span className="font-medium text-zinc-100 truncate">
-                              {g.restaurantName}
-                            </span>
-                            <span className="tabular-nums text-zinc-400 shrink-0">
-                              {g.status} · {g.itemCount} {g.itemCount === 1 ? 'item' : 'items'}
-                            </span>
-                          </div>
-                          {g.items.length > 0 && (
-                            <ul className="space-y-0.5 text-[11px] text-zinc-400">
-                              {g.items.map((item) => (
-                                <li
-                                  key={`${item.participantName}-${item.dishId}`}
-                                  className="truncate"
-                                >
-                                  {item.participantName}: {item.quantity}x {item.dishName}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
-                            <span className="truncate">{g.inviteCode}</span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => void copyInviteLink(g.inviteCode)}
-                                className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                              >
-                                {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
-                              </button>
-                              {g.status === 'OPEN' && g.hostUserId === user.id && (
-                                <button
-                                  type="button"
-                                  onClick={() => void closeGroupOrderByHost(g.inviteCode)}
-                                  className="text-red-400 hover:text-red-300 cursor-pointer"
-                                >
-                                  Close
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mt-3 shrink-0">
-                    <input
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value)}
-                      placeholder="grp_invite_code"
-                      className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
-                    >
-                      Join
-                    </button>
-                  </form>
-                </section>
               </div>
               </div>
             </aside>
       </div>
+
+      {groupOrderModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setGroupOrderModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Group Order"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-50">Group Order</h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Share an invite link from your current cart or join one with a code.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupOrderModalOpen(false)}
+                aria-label="Close Group Order"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center text-base leading-none cursor-pointer shrink-0"
+              >
+                ×
+              </button>
+            </div>
+
+            {groupOrderError && (
+              <div className="rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
+                {groupOrderError}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-[#07070b] p-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-zinc-200 truncate">
+                  {cart?.restaurantName ? `Start from ${cart.restaurantName}` : 'Start a group link'}
+                </div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">
+                  {cart?.restaurantId
+                    ? `${cart.itemCount} ${cart.itemCount === 1 ? 'item' : 'items'} in your cart`
+                    : 'Add at least one dish to your cart first'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!cart?.restaurantId}
+                onClick={() => void startGroupOrder()}
+                className="h-8 px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+              >
+                Start link
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2">
+              <input
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value)}
+                placeholder="grp_invite_code"
+                className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="h-9 px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer shrink-0"
+              >
+                Join
+              </button>
+            </form>
+
+            {groupOrders.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-medium text-zinc-400">
+                  Active & recent ({groupOrders.length})
+                </div>
+                {groupOrders.map((g) => (
+                  <div key={g.id} className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-medium text-zinc-100 truncate">
+                        {g.restaurantName}
+                      </span>
+                      <span className="tabular-nums text-zinc-400 shrink-0">
+                        {g.status} · {g.itemCount} {g.itemCount === 1 ? 'item' : 'items'}
+                      </span>
+                    </div>
+                    {g.items.length > 0 && (
+                      <ul className="space-y-0.5 text-[11px] text-zinc-400">
+                        {g.items.map((item) => (
+                          <li
+                            key={`${item.participantName}-${item.dishId}`}
+                            className="truncate"
+                          >
+                            {item.participantName}: {item.quantity}x {item.dishName}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+                      <span className="truncate">{g.inviteCode}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void copyInviteLink(g.inviteCode)}
+                          className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                        >
+                          {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
+                        </button>
+                        {g.status === 'OPEN' && g.hostUserId === user.id && (
+                          <button
+                            type="button"
+                            onClick={() => void closeGroupOrderByHost(g.inviteCode)}
+                            className="text-red-400 hover:text-red-300 cursor-pointer"
+                          >
+                            Close
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {preferencesModalOpen && (
         <div
