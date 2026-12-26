@@ -2052,7 +2052,7 @@ export default function App() {
               <path d="M12 5v14" />
               <path d="M5 12h14" />
             </svg>
-            <span>New session</span>
+            <span>New Session</span>
           </button>
         </div>
 
