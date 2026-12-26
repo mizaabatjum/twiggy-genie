@@ -1795,10 +1795,10 @@ export default function App() {
 
   if (!token || !user) {
     return (
-      <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="min-h-screen bg-[#050507] bg-[radial-gradient(ellipse_60%_40%_at_50%_0%,rgba(16,185,129,0.065),transparent_70%)] flex items-center justify-center p-4 relative overflow-hidden">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[420px] w-[420px] rounded-full bg-emerald-500/10 blur-[120px]"
+          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[380px] w-[380px] rounded-full bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.085),rgba(34,197,94,0.03)_45%,transparent_72%)] blur-[90px]"
         />
         <form
           onSubmit={submitAuth}
@@ -1963,7 +1963,7 @@ export default function App() {
         aria-label="Navigation sidebar"
         className={`${
           leftRailOpen ? 'flex' : 'hidden'
-        } xl:flex fixed xl:relative inset-y-0 left-0 z-40 xl:z-auto flex-col w-[min(268px,86vw)] xl:w-[256px] shrink-0 border-r border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl xl:shadow-none`}
+        } xl:flex fixed xl:relative inset-y-0 left-0 z-40 xl:z-auto flex-col w-[min(268px,86vw)] xl:w-[256px] shrink-0 border-r border-zinc-800/70 bg-[#08080b] bg-[radial-gradient(ellipse_110%_24%_at_50%_0%,rgba(16,185,129,0.045),transparent_70%)] min-h-0 shadow-2xl xl:shadow-none`}
       >
         <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
           <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
@@ -2355,13 +2355,13 @@ export default function App() {
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6 bg-[radial-gradient(ellipse_65%_42%_at_50%_0%,rgba(16,185,129,0.08),transparent_70%)]"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6 bg-[radial-gradient(ellipse_60%_38%_at_50%_0%,rgba(16,185,129,0.065),transparent_70%)]"
           >
             {messages.length === 0 ? (
               <div className="relative max-w-[680px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[280px] w-[460px] rounded-full bg-gradient-to-tr from-emerald-500/[0.08] via-green-400/[0.05] to-transparent blur-[110px]"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[320px] w-[480px] rounded-full bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.085),rgba(34,197,94,0.03)_45%,transparent_72%)] blur-[100px]"
                 />
                 <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-transparent">
                   What would you like to eat?
