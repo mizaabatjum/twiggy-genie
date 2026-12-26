@@ -263,19 +263,66 @@ function getFollowUpSuggestions(
   hasActiveOrder: boolean
 ): string[] {
   const succeeded = (tool: string) => msg.traces.some((t) => t.tool === tool && !t.isError);
+  const text = msg.content.toLowerCase();
+
   if (succeeded('place_order')) {
-    return ['Track my order', 'Cancel my order', 'Show desserts nearby'];
+    return ['Track my order', 'Cancel my order', 'Order something sweet'];
   }
-  if (hasCartItems && !succeeded('place_order')) {
-    return ['Preview my order', 'Add a drink or side', 'Keep it under ₹300'];
+  if (succeeded('cancel_order')) {
+    return ['Find a faster option', 'Show top rated nearby', 'Suggest comfort food'];
+  }
+  if (succeeded('preview_order')) {
+    return ['Confirm and place order', 'Add a drink or side', 'Swap a dish'];
+  }
+  if (succeeded('add_to_cart') || (hasCartItems && !succeeded('place_order'))) {
+    return ['Preview my order', 'Add a drink or side', 'Make it two'];
   }
   if (hasActiveOrder && succeeded('track_order')) {
-    return ['Order something sweet', 'Show fast options nearby'];
+    return ['Cancel my order', 'Order something sweet', 'Show fast options nearby'];
   }
-  if ((msg.suggestedDishes && msg.suggestedDishes.length > 0) || succeeded('get_menu')) {
-    return ['Make it spicier', 'Keep total under ₹300', 'Check fastest delivery'];
+
+  const dishes = msg.suggestedDishes ?? [];
+  if (dishes.length > 0 || succeeded('get_menu')) {
+    const chips: string[] = [];
+    const topDish = dishes[0];
+    if (topDish && topDish.dishName.length <= 28) {
+      chips.push(`Add ${topDish.dishName}`);
+    } else if (topDish) {
+      chips.push('Add top pick to cart');
+    }
+
+    const isDessert = /dessert|sweet|cake|ice cream|gulab|brownie|halwa|kheer/.test(text);
+    const isSpicy =
+      /\bspicy\b|\bhot\b|\bmasala\b|\bchilli\b|\bschezwan\b|\bperi peri\b/.test(text) ||
+      dishes.some((d) => d.spiceLevel >= 3);
+    const maxEta = dishes.reduce((m, d) => Math.max(m, d.etaMinutes), 0);
+    const minPrice = dishes.reduce((m, d) => Math.min(m, d.price), Infinity);
+
+    if (isDessert) {
+      chips.push('Something savory instead');
+    } else if (isSpicy) {
+      chips.push('Milder options instead');
+    } else {
+      chips.push('Make it spicier');
+    }
+
+    if (maxEta > 28) {
+      chips.push('Faster delivery options');
+    } else if (minPrice >= 180 && Number.isFinite(minPrice)) {
+      chips.push('Cheaper options under ₹200');
+    } else if (!isDessert) {
+      chips.push('Pair with a dessert or drink');
+    } else {
+      chips.push('Compare top two picks');
+    }
+
+    return chips.slice(0, 3);
   }
-  return ['Spicy under ₹300', 'Best rated nearby', 'Quick lunch options'];
+
+  if (text.trim().endsWith('?')) {
+    return ['Spicy veg under ₹300', 'Quick and light meal', 'Something sweet'];
+  }
+  return ['Spicy under ₹300', 'Fastest delivery nearby', 'Something sweet for dessert'];
 }
 
 function formatMessageTimestamp(iso?: string): string {
