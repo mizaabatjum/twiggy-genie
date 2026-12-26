@@ -36,7 +36,7 @@ flowchart LR
 3. `place_order` executes inside a transaction with `SELECT ... FROM order_previews WHERE confirmation_id = $1 AND user_id = $2 FOR UPDATE`, verifying existence/ownership (`403`), unused (`409`), unexpired (`409`), matching `cart_hash` (`409`), open/diet/allergen invariants, and `confirmHighBudget: true` when `total > ₹2,000` (`428`).
 4. Every table (`auth_tokens`, `cart_items`, `order_previews`, `orders`, `chat_history`) is strictly scoped to the authenticated `user_id`.
 
-## Data Model (PostgreSQL — `10` Tables)
+## Data Model (PostgreSQL — `11` Tables)
 * `users` (`id` PK, unique `email`, `password_hash`, `city`, `lat`, `lng`, `diet` CHECK, `allergens_json`, `budget`, `is_eval`, `created_at`) — stores regular and ephemeral eval users.
 * `auth_tokens` (`token` PK, `user_id` FK -> `users` ON DELETE CASCADE, `created_at`) — opaque 32-byte hex Bearer tokens.
 * `restaurants` (`id` PK `R001`–`R120`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band`) — indexed on `city`.
@@ -44,10 +44,19 @@ flowchart LR
 * `cart_items` (composite PK `user_id`, `dish_id`, `quantity > 0`, `updated_at`) — single-restaurant rule enforced in `addToCart()`.
 * `order_previews` (`confirmation_id` PK, `user_id` FK, `cart_hash`, `total`, `requires_high_budget_confirm`, `expires_at`, `used_at`, `created_at`) — locked with `SELECT ... FOR UPDATE` in `placeOrder()`.
 * `orders` (`id` PK, `user_id` FK, `restaurant_id` FK, `items_json`, `subtotal`, `delivery_fee`, `total`, `status`, `eta_minutes`, `delivery_address`, `created_at`, `updated_at`) — indexed on `user_id`.
-* `chat_history` (`id` PK, `user_id` FK, `role` CHECK `user`/`assistant`, `content`, `traces_json`, `created_at`) — indexed on `(user_id, created_at)`.
+* `chat_threads` (`id` PK, `user_id` FK -> `users` ON DELETE CASCADE, `title`, `status` CHECK `active`/`archived`, `created_at`, `updated_at`) — indexed on `(user_id, status, updated_at)`.
+* `chat_history` (`id` PK, `user_id` FK, `thread_id` FK -> `chat_threads` ON DELETE CASCADE, `role` CHECK `user`/`assistant`, `content`, `traces_json`, `created_at`) — indexed on `(user_id, created_at)` and `(thread_id, created_at)`.
 * `group_orders` (`id` PK, unique `invite_code`, `host_user_id` FK, `restaurant_id` FK, `status` CHECK `OPEN`/`CLOSED`, timestamps) — indexed on `invite_code`.
 * `group_order_items` (composite PK `group_order_id`, `participant_user_id`, `dish_id`, `quantity > 0`, `unit_price`, `updated_at`) — per-participant diet/allergen checks enforced on insert.
 * Numeric precision: coordinates, ratings, and money columns use `DOUBLE PRECISION` (avoiding 32-bit `REAL` truncation); counts cast `COUNT(*)::int` so results stay JavaScript numbers.
+
+## OWASP LLM Top 10 Threat Mapping
+* **LLM01 (Prompt Injection):** Indirect injection payloads inside the `8` flagged restaurant descriptions are stripped by `sanitizeUntrustedDescription()` and wrapped as passive `[UNTRUSTED_CATALOG_DATA]` before reaching the model.
+* **LLM02 (Data Exposure):** `password_hash` is excluded from every query projection; `maskSensitiveTokens()` redacts Bearer tokens and DB credentials in logs; `auth_tokens` store opaque 32-byte random hex tokens.
+* **LLM05 (Improper Output Handling):** Custom JSX markdown renderer avoids HTML injection; HTTP responses set `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+* **LLM06 (Excessive Agency):** Checkout is gated by a 5-minute single-use `confirmation_id` locked inside a DB transaction (`SELECT ... FOR UPDATE`), plus `confirmHighBudget: true` above `₹2,000` (`428`).
+* **LLM08 (Constraint & Price Integrity):** Server-side recomputation validates `is_open`, diet matrix, allergens (including implicit `egg`), unit prices, `₹40` delivery fee, and SHA-256 `cart_hash` on every preview and order placement.
+* **LLM10 (Resource Bounds):** Agent loop caps at `MAX_TOOL_STEPS = 12` with `45s` fetch timeouts and fixed-window rate limiting on `/api/auth/*` and `/api/chat`.
 
 ## Key Engineering Trade-Offs
 * **PostgreSQL (Neon + PGlite) over SQLite:** Eliminates Cloud Run ephemeral-disk wipes and enables multi-instance horizontal scaling with real `FOR UPDATE` row locks and `pg_advisory_xact_lock` (PgBouncer-safe). PGlite is dynamically imported (`devDependencies`) so offline dev/tests run real Postgres SQL while production containers (`npm ci --omit=dev`) stay slim. Trade-off: PGlite is single-connection, so true concurrent lock contention must be smoke-tested against live Neon.

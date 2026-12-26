@@ -79,6 +79,7 @@ interface CartSummary {
 interface OrderRecord {
   id: string;
   restaurantName: string;
+  items?: Array<{ dishId: string; dishName: string; quantity: number }>;
   total: number;
   status: string;
   etaMinutes: number;
@@ -1403,9 +1404,47 @@ export default function App() {
         setSideError(data.error || 'Could not cancel order.');
         return;
       }
-      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
+      await refreshCartAndOrders();
     } catch {
       setSideError('Network error while cancelling order.');
+    }
+  };
+
+  const editOrderInCart = async (order: OrderRecord) => {
+    if (!order.items || order.items.length === 0) return;
+    setSideError('');
+    setPreview(null);
+    setHighBudgetConfirmed(false);
+    try {
+      const cancelRes = await fetch(`/api/orders/${encodeURIComponent(order.id)}/cancel`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const cancelData = (await cancelRes.json()) as OrderRecord & { error?: string };
+      if (!cancelRes.ok) {
+        setSideError(cancelData.error || 'Could not cancel order to edit.');
+        return;
+      }
+      for (let i = 0; i < order.items.length; i++) {
+        const item = order.items[i]!;
+        const addRes = await fetch('/api/cart/items', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            dishId: item.dishId,
+            quantity: item.quantity,
+            replaceCart: i === 0
+          })
+        });
+        if (!addRes.ok) {
+          const errData = (await addRes.json().catch(() => ({}))) as { error?: string };
+          setSideError(errData.error || 'Order cancelled, but some items could not be restored.');
+          break;
+        }
+      }
+      await refreshCartAndOrders();
+    } catch {
+      setSideError('Network error while moving order back to cart.');
     }
   };
 
@@ -2637,13 +2676,24 @@ export default function App() {
                               ))}
                             </div>
                             {canCancel && (
-                              <button
-                                type="button"
-                                onClick={() => void cancelOrderById(order.id)}
-                                className="mt-2 text-xs text-red-400 hover:text-red-300 cursor-pointer"
-                              >
-                                Cancel order
-                              </button>
+                              <div className="mt-2 flex items-center gap-3">
+                                {order.items && order.items.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void editOrderInCart(order)}
+                                    className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                                  >
+                                    Edit in cart
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void cancelOrderById(order.id)}
+                                  className="text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                                >
+                                  Cancel order
+                                </button>
+                              </div>
                             )}
                           </div>
                         );

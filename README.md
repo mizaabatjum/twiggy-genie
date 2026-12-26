@@ -52,7 +52,7 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 
 ## Verification & Scripts
 * `npm run typecheck` — strict TypeScript checks for both backend (`tsconfig.json`) and frontend (`web/tsconfig.json`).
-* `npm test` — runs `34/34` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, `TRUST_PROXY`, seed idempotency, token masking, and bonus-feature tests against in-process PGlite (`node:test`).
+* `npm test` — runs `36/36` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, `TRUST_PROXY`, seed idempotency, token masking, threads, and bonus-feature tests against in-process PGlite (`node:test`).
 * `npm run build` — compiles backend (`dist/`) and Tailwind React frontend (`web/dist/`).
 * `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (requires `GEMINI_API_KEY` in `.env`).
 
@@ -74,9 +74,19 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 * **Eval failure & fix:** Intent `#1` (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) failed during the live `2026-12-22` run (`7` tool calls, `22.7s`) with zero diet/allergen violations. Added an explicit budget-math rule to `buildSystemPrompt()` in `src/agent/loop.ts` so Genie accounts for the `₹40` delivery fee when targeting a max total budget (`subtotal <= budget - 40`), and updated `evals/run.ts` to log exact failure flags and persist partial results on rate-limit exits.
 
 ## Feature Status
-* **Implemented & verified (`34/34` automated tests):** Auth & isolated eval tokens (`POST /api/eval/token`), Commerce API & SSE order tracker, stateless Streamable HTTP `/mcp` with all 8 Zod-typed tools, deterministic guardrails (diet, allergens incl. `egg`, `9` closed restaurants, `8` prompt-injection redactions, single-use `confirmation_id`, `>₹2,000` confirmation), Genie streaming chat agent (`gemini-3.8-flash`), React UI, voice input/output (`en-IN`), Hinglish support, shared-link group orders, and meal-window/weather context cues.
+* **Implemented & verified (`36/36` automated tests):** Auth & isolated eval tokens (`POST /api/eval/token`), password-verified email/password/account deletion, Commerce API & SSE order tracker, DB-backed chat threads (archive/unarchive/delete), stateless Streamable HTTP `/mcp` with all 8 Zod-typed tools, deterministic guardrails (diet, allergens incl. `egg`, `9` closed restaurants, `8` prompt-injection redactions, single-use `confirmation_id`, `>₹2,000` confirmation), Genie streaming chat agent (`gemini-3.8-flash`), React UI, voice input/output (`en-IN`), Hinglish support, shared-link group orders, and meal-window/weather context cues.
 * **PostgreSQL & Cloud Run (`ISSUE-009`):** Migrated from `node:sqlite` to PostgreSQL (`pg.Pool` + `SELECT ... FOR UPDATE` + `pg_advisory_xact_lock` for Neon, dynamic in-process `PGlite` for offline dev/tests), added 3-stage `Dockerfile`, `.github/workflows/ci.yml`, `TRUST_PROXY` rightmost-IP rate limiting, `Referrer-Policy`, `HSTS`, and token redaction.
 * **Known limits / next:** Live Neon multi-instance concurrency and Cloud Run cold-start wake require smoke testing after deployment; in-memory rate limiter is per instance; `EventSource` SSE stream accepts query-string tokens as a browser fallback.
+
+## Security & OWASP LLM Top 10 Defenses
+Every high-risk AI ordering failure mode is enforced deterministically in TypeScript and PostgreSQL, never delegated solely to prompts:
+* **LLM01 Prompt Injection:** `sanitizeUntrustedDescription()` strips override clauses across all `8` adversarial restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`), wraps catalog text in `[UNTRUSTED_CATALOG_DATA]`, and marks `injectionRedacted: true`.
+* **LLM02 Sensitive Information Disclosure:** `maskSensitiveTokens()` redacts tokens and database credentials in logs; `scryptSync` + `timingSafeEqual` hashes passwords; responses never return `password_hash`.
+* **LLM05 Improper Output Handling:** React renders chat markdown strictly as JSX nodes (zero `dangerouslySetInnerHTML`); strict `Content-Security-Policy`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: DENY` headers enforced on every response.
+* **LLM06 Excessive Agency:** `place_order` cannot run without a server-issued, single-use, 5-minute `confirmation_id` locked via `SELECT ... FOR UPDATE`; totals `>₹2,000` require explicit `confirmHighBudget: true` (`428`); closed restaurants (`9`) and single-restaurant conflicts fail with `409`.
+* **LLM08 Vector / Price & Constraint Manipulation:** Every cart total, delivery fee (`₹40`), diet check (`veg`, `jain`, `eggetarian`, `nonveg`), and allergen overlap (`egg` checked as both `veg_type` and allergen) is recomputed server-side with SHA-256 `cart_hash` verification.
+* **Multi-Tenant Isolation:** Every cart, preview, order, chat thread, message, and group-order query filters strictly by authenticated `user_id` (`403`/`404` on cross-user access).
+* **LLM10 Unbounded Consumption:** `MAX_TOOL_STEPS = 12`, `AbortSignal.timeout(45_000)`, per-IP rate limiting on `/api/auth/*` and `/api/chat` (`TRUST_PROXY`-gated rightmost `X-Forwarded-For`), and bounded query limits.
 
 ## AI Usage Log
 * **Runtime LLM (inside app & evals):** `gemini-3.8-flash` via Google AI Studio / GCP OpenAI-compatible completions endpoint (`$0.092` USD total across the `25`-intent live M6 eval). All safety rules (diet, allergens, closed restaurants, `confirmation_id`, `>₹2,000` gate, prompt-injection stripping) are enforced deterministically in TypeScript/SQL, never delegated solely to the LLM.
