@@ -1209,12 +1209,36 @@ export default function App() {
     setInput('');
     setStreaming(true);
 
+    const nowIso = new Date().toISOString();
+    const requestThreadId = activeThreadId;
+    const isCreatingNewThread = requestThreadId === null;
+    const tempThreadId = isCreatingNewThread ? `local_thr_${Date.now()}` : null;
+    let resolvedRealThreadId: string | null = requestThreadId;
+
+    if (tempThreadId) {
+      const cleanedTitle = trimmed.replace(/\s+/g, ' ').trim();
+      const previewTitle =
+        cleanedTitle.length > 42 ? `${cleanedTitle.slice(0, 39).trim()}...` : cleanedTitle;
+      setThreads((prev) => [
+        {
+          id: tempThreadId,
+          title: previewTitle,
+          status: 'active',
+          messageCount: 1,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        ...prev
+      ]);
+      setActiveThreadId(tempThreadId);
+    }
+
     const userMsg: ChatMessage = {
       id: `local_u_${Date.now()}`,
       role: 'user',
       content: trimmed,
       traces: [],
-      createdAt: new Date().toISOString()
+      createdAt: nowIso
     };
     const assistantId = `local_a_${Date.now()}`;
     const assistantMsg: ChatMessage = {
@@ -1238,13 +1262,17 @@ export default function App() {
         headers: authHeaders(),
         body: JSON.stringify({
           message: trimmed,
-          threadId: activeThreadId,
-          newThread: activeThreadId === null
+          threadId: requestThreadId,
+          newThread: isCreatingNewThread
         }),
         signal: controller.signal
       });
 
       if (!res.ok || !res.body) {
+        if (tempThreadId) {
+          setThreads((prev) => prev.filter((item) => item.id !== tempThreadId));
+          setActiveThreadId(null);
+        }
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
         const friendly = formatErrorCopy(errData.error || `Chat request failed (${res.status}).`);
         setMessages((prev) =>
@@ -1293,6 +1321,7 @@ export default function App() {
             );
           } else if (eventName === 'done') {
             if (typeof payload.threadId === 'string' && payload.threadId.trim()) {
+              resolvedRealThreadId = payload.threadId;
               setActiveThreadId(payload.threadId);
             }
             if (isSuggestedDishArray(payload.suggestedDishes)) {
@@ -1311,6 +1340,10 @@ export default function App() {
       }
       await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch (err) {
+      if (tempThreadId && !resolvedRealThreadId) {
+        setThreads((prev) => prev.filter((item) => item.id !== tempThreadId));
+        setActiveThreadId(null);
+      }
       const aborted = err instanceof DOMException && err.name === 'AbortError';
       if (!receivedPartial) {
         setMessages((prev) =>
