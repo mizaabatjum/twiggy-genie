@@ -2128,42 +2128,6 @@ export default function App() {
                   onClick={() => {
                     setAccountMenuOpen(false);
                     setLeftRailOpen(false);
-                    setGroupOrderError('');
-                    setGroupOrderModalOpen(true);
-                  }}
-                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.9"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="h-3.5 w-3.5 text-zinc-400"
-                      aria-hidden="true"
-                    >
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
-                    <span>Group Order</span>
-                  </span>
-                  {groupOrders.some((g) => g.status === 'OPEN') && (
-                    <span className="text-[10px] font-semibold tabular-nums text-emerald-300">
-                      {groupOrders.filter((g) => g.status === 'OPEN').length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    setLeftRailOpen(false);
                     setProfileError('');
                     setProfileSaved(false);
                     if (user) syncProfileForm(user);
@@ -2650,6 +2614,43 @@ export default function App() {
             )}
 
               <div className="flex flex-col gap-2.5 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  aria-expanded={groupOrderModalOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setGroupOrderError('');
+                    setGroupOrderModalOpen(true);
+                  }}
+                  className="shrink-0 w-full rounded-2xl border border-zinc-800/75 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-3.5 w-3.5 text-zinc-400"
+                      aria-hidden="true"
+                    >
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                      <circle cx="9" cy="7" r="4" />
+                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>Group Order</span>
+                  </span>
+                  {groupOrders.some((g) => g.status === 'OPEN') ? (
+                    <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
+                      {groupOrders.filter((g) => g.status === 'OPEN').length} open
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-zinc-500">Start or join</span>
+                  )}
+                </button>
+
                 <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
                   {(!cart || cart.items.length === 0) && (
                     <div className="py-6 text-center text-xs text-zinc-500">
