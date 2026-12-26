@@ -2237,32 +2237,25 @@ export default function App() {
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6"
           >
             {messages.length === 0 ? (
-              <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
+              <div className="relative max-w-[680px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[300px] w-[460px] rounded-full bg-emerald-500/[0.11] blur-[110px]"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[260px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[110px]"
                 />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/3 left-1/3 h-[180px] w-[220px] rounded-full bg-amber-500/[0.06] blur-[90px]"
-                />
-                <div className="relative inline-flex items-center rounded-full border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-1 text-[11px] text-zinc-300 mb-5">
+                <div className="relative inline-flex items-center rounded-full border border-zinc-800/90 bg-[#0d0d13] px-3 py-1 text-[11px] text-zinc-400 mb-4">
                   <span>
-                    {user.city} · <span className="text-emerald-300">{DIET_LABELS[user.diet]}</span> ·{' '}
-                    <span className="tabular-nums text-amber-200">₹{user.budget}</span>
+                    {user.city} · <span className="text-zinc-200">{DIET_LABELS[user.diet]}</span> ·{' '}
+                    <span className="tabular-nums text-zinc-200">₹{user.budget}</span>
                     {user.allergens.length > 0 && (
                       <>
                         {' '}
-                        · <span className="text-rose-400">No {user.allergens.join(', ')}</span>
+                        · No {user.allergens.join(', ')}
                       </>
                     )}
                     {contextCue && (
                       <>
                         {' '}
-                        · <span className="text-teal-300">{contextCue.mealWindow.label}</span>
-                        {contextCue.weather
-                          ? ` (${contextCue.weather.temperatureC}°C ${contextCue.weather.condition})`
-                          : ''}
+                        · {contextCue.mealWindow.label}
                       </>
                     )}
                   </span>
@@ -2270,20 +2263,16 @@ export default function App() {
                 <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
                   What would you like to eat?
                 </h2>
-                <p className="relative mt-2 text-[13px] text-zinc-400 max-w-md">
-                  Describe cravings, budget, or spice level. Genie checks safe menus over MCP before adding anything.
-                </p>
-                <div className="relative mt-6 w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+                <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-xl">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item.title}
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className={`group h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d13] ${item.hover} p-3.5 transition-all text-left cursor-pointer disabled:opacity-50`}
+                      className="h-8 px-3.5 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-xs text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      <div className="text-[13px] font-medium text-zinc-100">{item.title}</div>
-                      <div className="mt-0.5 text-xs text-zinc-500">{item.subtitle}</div>
+                      {item.title}
                     </button>
                   ))}
                 </div>
@@ -2524,9 +2513,6 @@ export default function App() {
                 </button>
               )}
             </form>
-            <p className="max-w-[760px] mx-auto mt-2 text-center text-[11px] text-zinc-600">
-              Guardrails enforced in code before every order.
-            </p>
           </div>
         </main>
 
