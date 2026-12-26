@@ -141,18 +141,25 @@ function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: 
   const resolved = path.resolve(baseDir, normalized);
   if (resolved !== baseDir && !resolved.startsWith(basePrefix)) return false;
 
-  const target =
-    fs.existsSync(resolved) && fs.statSync(resolved).isFile()
-      ? resolved
-      : path.join(baseDir, 'index.html');
+  const existsAsFile = fs.existsSync(resolved) && fs.statSync(resolved).isFile();
+  if (!existsAsFile && normalized.startsWith('assets/')) return false;
+
+  const target = existsAsFile ? resolved : path.join(baseDir, 'index.html');
   if (!fs.existsSync(target)) return false;
 
   const ext = path.extname(target).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+  const isHashedAsset = normalized.startsWith('assets/') && ext !== '.html';
+  const cacheControl = isHashedAsset
+    ? 'public, max-age=31536000, immutable'
+    : ext === '.html'
+      ? 'no-cache'
+      : 'public, max-age=3600';
   const data = fs.readFileSync(target);
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Content-Length': data.length
+    'Content-Length': data.length,
+    'Cache-Control': cacheControl
   });
   res.end(data);
   return true;
@@ -175,7 +182,13 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       return;
     }
 
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      sendJson(res, 400, { error: 'Malformed request URL', code: 'INVALID_URL' });
+      return;
+    }
     const clientIp = resolveClientIp(req);
 
     if (method === 'POST') {
@@ -250,7 +263,16 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       if (threadMatch && (method === 'PATCH' || method === 'DELETE')) {
         try {
           const { user } = await requireUser(db, req.headers.authorization);
-          const threadId = decodeURIComponent(threadMatch[1]!);
+          let threadId: string;
+          try {
+            threadId = decodeURIComponent(threadMatch[1]!);
+          } catch {
+            sendJson(res, 400, {
+              error: 'Malformed URL path parameter',
+              code: 'INVALID_PATH_PARAM'
+            });
+            return;
+          }
           if (method === 'PATCH') {
             const body = await readJsonBody(req);
             const title = typeof body.title === 'string' ? body.title : undefined;
@@ -334,8 +356,9 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
 
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive'
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no'
           });
 
           const emit = (event: string, data: unknown) => {
@@ -370,7 +393,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             });
           } catch (err) {
             emit('error', {
-              message: err instanceof Error ? err.message : 'Agent error'
+              message: maskSensitiveTokens(err instanceof Error ? err.message : 'Agent error')
             });
           } finally {
             if (!res.writableEnded) res.end();
@@ -423,7 +446,7 @@ if (isMain) {
   const port = Number(process.env.PORT ?? 3000);
   createTwiggyServer()
     .then((server) => {
-      server.listen(port, () => {
+      server.listen(port, '0.0.0.0', () => {
         console.log(`Twiggy Genie server listening on http://0.0.0.0:${port} (MCP at /mcp)`);
       });
 

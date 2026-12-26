@@ -91,6 +91,52 @@ test('chat threads support create, archive, unarchive, delete cascade, orphan mi
       [t2.id]
     );
     assert.equal(leftoverMsgs.length, 0);
+
+    // Recent-window truncation: getChatHistory returns the most recent `limit` messages in chronological order
+    const t3 = await createChatThread(db, alice.user.id, 'Long conversation');
+    for (let i = 1; i <= 5; i++) {
+      await db.execute(
+        `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
+         VALUES ($1, $2, $3, 'user', $4, '[]', $5)`,
+        [
+          `msg_window_${i}`,
+          alice.user.id,
+          t3.id,
+          `turn ${i}`,
+          `2026-12-26T12:00:0${i}.000Z`
+        ]
+      );
+    }
+    const recentTwo = await getChatHistory(db, alice.user.id, 2, t3.id);
+    assert.deepEqual(
+      recentTwo.map((m) => m.content),
+      ['turn 4', 'turn 5']
+    );
+
+    // Same-millisecond tie-breaker: user precedes assistant chronologically even after row update
+    const t4 = await createChatThread(db, alice.user.id, 'Tie-breaker test');
+    const sameTs = '2026-12-26T12:00:00.000Z';
+    await db.execute(
+      `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
+       VALUES ('msg_tie_1', $1, $2, 'user', 'first', '[]', $3)`,
+      [alice.user.id, t4.id, sameTs]
+    );
+    await db.execute(
+      `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
+       VALUES ('msg_tie_2', $1, $2, 'assistant', 'second', '[]', $3)`,
+      [alice.user.id, t4.id, sameTs]
+    );
+    await db.execute(`UPDATE chat_history SET content = 'first-updated' WHERE id = 'msg_tie_1'`);
+    const tieOrdered = await getChatHistory(db, alice.user.id, 10, t4.id);
+    assert.deepEqual(
+      tieOrdered.map((m) => `${m.id}:${m.role}`),
+      ['msg_tie_1:user', 'msg_tie_2:assistant']
+    );
+    const tieLast = await getChatHistory(db, alice.user.id, 1, t4.id);
+    assert.deepEqual(
+      tieLast.map((m) => m.id),
+      ['msg_tie_2']
+    );
   } finally {
     await db.close();
   }

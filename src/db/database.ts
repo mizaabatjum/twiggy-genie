@@ -132,7 +132,8 @@ export async function createDatabase(databaseUrl?: string, pgliteDir?: string): 
       idleTimeoutMillis: 10_000
     });
     pool.on('error', (err) => {
-      console.error('Unexpected idle PostgreSQL client error:', err.message);
+      const safeMsg = err.message.replace(/(postgres(?:ql)?:\/\/[^:]+:)[^@]+(@)/gi, '$1[REDACTED]$2');
+      console.error('Unexpected idle PostgreSQL client error:', safeMsg);
     });
     const db = wrapPgClient(pool, async () => {
       await pool.end();
@@ -141,7 +142,15 @@ export async function createDatabase(databaseUrl?: string, pgliteDir?: string): 
     return db;
   }
 
-  const { PGlite: PGliteCtor } = await import('@electric-sql/pglite');
+  let PGliteCtor: typeof import('@electric-sql/pglite').PGlite;
+  try {
+    ({ PGlite: PGliteCtor } = await import('@electric-sql/pglite'));
+  } catch (err) {
+    throw new Error(
+      'DATABASE_URL is not set and @electric-sql/pglite is unavailable. Set DATABASE_URL to a PostgreSQL connection string in production.',
+      { cause: err }
+    );
+  }
   const dataDir = pgliteDir?.trim();
   const pg = dataDir ? new PGliteCtor(dataDir) : new PGliteCtor();
   await pg.waitReady;
@@ -173,8 +182,7 @@ export async function acquireSeedAdvisoryLock(tx: DbClient): Promise<void> {
   await tx.query('SELECT pg_advisory_xact_lock($1)', [SEED_ADVISORY_LOCK_KEY]);
 }
 
-export async function initSchema(db: DbClient): Promise<void> {
-  await db.exec(`
+const SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -311,5 +319,15 @@ export async function initSchema(db: DbClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_history(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_history(thread_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_orders_invite ON group_orders(invite_code);
-  `);
+`;
+
+export async function initSchema(db: DbClient): Promise<void> {
+  if (db.dialect === 'postgres') {
+    await db.withTransaction(async (tx) => {
+      await acquireSeedAdvisoryLock(tx);
+      await tx.exec(SCHEMA_SQL);
+    });
+    return;
+  }
+  await db.exec(SCHEMA_SQL);
 }

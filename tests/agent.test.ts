@@ -203,4 +203,34 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     assert.doesNotMatch(masked, /SuperSecretPass/);
     assert.match(masked, /\[REDACTED\]/);
   });
+
+  it('serves index.html with Cache-Control no-cache and returns 404 for missing assets', async () => {
+    const res = await fetch(`${baseUrl}/`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-cache');
+
+    const missingAsset = await fetch(`${baseUrl}/assets/does-not-exist-123.js`);
+    assert.equal(missingAsset.status, 404);
+  });
+
+  it('returns 400 INVALID_PATH_PARAM on malformed thread ID encoding', async () => {
+    const tokenRes = await fetch(`${baseUrl}/api/eval/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diet: 'veg', city: 'Bengaluru' })
+    });
+    const { token } = (await tokenRes.json()) as { token: string };
+
+    const res = await fetch(`${baseUrl}/api/chat/threads/%E0%A4%A`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ title: 'Test' })
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string };
+    assert.equal(body.code, 'INVALID_PATH_PARAM');
+  });
 });

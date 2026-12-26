@@ -448,7 +448,7 @@ export async function getChatHistory(
     }
   }
 
-  const rows = cleanThreadId
+  const rowsDesc = cleanThreadId
     ? await db.query<{
         id: string;
         thread_id: string | null;
@@ -460,7 +460,7 @@ export async function getChatHistory(
         `SELECT id, thread_id, role, content, traces_json, created_at
          FROM chat_history
          WHERE user_id = $1 AND thread_id = $2
-         ORDER BY created_at ASC
+         ORDER BY created_at DESC, CASE WHEN role = 'assistant' THEN 1 ELSE 0 END DESC, id DESC
          LIMIT $3`,
         [userId, cleanThreadId, cleanLimit]
       )
@@ -475,10 +475,11 @@ export async function getChatHistory(
         `SELECT id, thread_id, role, content, traces_json, created_at
          FROM chat_history
          WHERE user_id = $1
-         ORDER BY created_at ASC
+         ORDER BY created_at DESC, CASE WHEN role = 'assistant' THEN 1 ELSE 0 END DESC, id DESC
          LIMIT $2`,
         [userId, cleanLimit]
       );
+  const rows = rowsDesc.reverse();
 
   return rows.map((row) => {
     let traces: ToolTraceEvent[] = [];
@@ -616,7 +617,7 @@ function buildSystemPrompt(
     '   - Twiggy enforces a single restaurant per cart. Clear or replace cart if switching restaurants.',
     '   - Budget Math: Twiggy charges a flat ₹40 delivery fee. If user requests total under budget (e.g. under ₹300), ensure dish subtotal <= budget - 40 (e.g. subtotal <= ₹260) so total including delivery stays under budget.',
     '   - Never call place_order directly without first calling preview_order to get a confirmation_id and showing the cart total.',
-    '   - Always display the exact confirmation_id returned by preview_order in the preview Breakdown (e.g., Confirmation ID: conf_...).',
+    '   - Always display the exact confirmation_id returned by preview_order in the preview Breakdown (e.g., Confirmation ID: cfm_...).',
     '   - When the user confirms right after a preview ("yes", "confirm", "order it"), pass that exact confirmation_id directly to place_order instead of calling preview_order a second time (unless the cart changed).',
     '   - Only call place_order after the user explicitly confirms (or says "yes", "confirm", "order it").',
     '   - If total order exceeds ₹2,000, explicitly inform the user and request confirmation.',
@@ -671,7 +672,15 @@ async function fetchLlmWithRetry(
         ...init,
         signal: AbortSignal.timeout(45_000)
       });
-      const payload = (await response.json()) as LlmResponse;
+      const rawText = await response.text();
+      let payload: LlmResponse = {};
+      if (rawText.trim()) {
+        try {
+          payload = JSON.parse(rawText) as LlmResponse;
+        } catch {
+          payload = { error: { message: `HTTP ${response.status} non-JSON response` } };
+        }
+      }
       const retryable = response.status === 429 || response.status === 502 || response.status === 503;
       if (!retryable || attempt >= maxRetries) {
         return { response, payload };
@@ -948,7 +957,7 @@ export async function runGenieAgent(params: {
       explicitBudget !== null && explicitBudget >= 100
         ? allSuggested.filter((d) => d.price + 40 <= explicitBudget)
         : allSuggested;
-    const candidatePool = budgetFiltered.length > 0 ? budgetFiltered : allSuggested;
+    const candidatePool = budgetFiltered;
     const mentioned = candidatePool.filter((d) =>
       lowerReply.includes(d.dishName.toLowerCase())
     );
