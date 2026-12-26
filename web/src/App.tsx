@@ -286,7 +286,7 @@ function MarkdownMessage({ content }: { content: string }) {
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line) {
+    if (!line || /^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
       flushList();
       continue;
     }
