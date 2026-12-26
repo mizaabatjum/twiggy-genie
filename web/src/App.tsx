@@ -204,6 +204,18 @@ function extractRestaurantIdsFromTraces(traces: ToolTrace[]): string[] {
   return Array.from(ids);
 }
 
+function canShowAddToCart(m: ChatMessage): boolean {
+  if (!m.content || m.isError) return false;
+  const hasDishes =
+    (m.suggestedDishes !== undefined && m.suggestedDishes.length > 0) ||
+    extractRestaurantIdsFromTraces(m.traces).length > 0;
+  if (!hasDishes) return false;
+  const finalizedOrder = m.traces.some(
+    (t) => !t.isError && (t.tool === 'place_order' || t.tool === 'cancel_order')
+  );
+  return !finalizedOrder;
+}
+
 function renderInlineMarkdown(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
@@ -1536,7 +1548,7 @@ export default function App() {
                               </div>
                             )}
 
-                            {m.content && (
+                            {canShowAddToCart(m) && (
                               <div className="pt-0.5">
                                 <button
                                   type="button"
