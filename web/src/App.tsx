@@ -3024,43 +3024,38 @@ export default function App() {
             aria-label="Preferences"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-4 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Delivery info and safety rules enforced in code on every order.
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(false)}
                 aria-label="Close preferences"
-                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
+                className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
                 ×
               </button>
             </div>
 
             {profileError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-1.5 text-xs text-red-200">
                 {profileError}
               </div>
             )}
             {profileSaved && (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-1.5 text-xs text-emerald-300">
                 Preferences saved.
               </div>
             )}
 
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">City</label>
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">City</label>
                 <select
                   value={profileCity}
                   onChange={(e) => setProfileCity(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
                 >
                   {CITIES.map((c) => (
                     <option key={c} value={c}>
@@ -3070,12 +3065,12 @@ export default function App() {
                 </select>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">Diet</label>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Diet</label>
                 <select
                   value={profileDiet}
                   onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
                 >
                   {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
                     <option key={d} value={d}>
@@ -3084,75 +3079,73 @@ export default function App() {
                   ))}
                 </select>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Delivery address</label>
-              <input
-                value={profileAddress}
-                onChange={(e) => setProfileAddress(e.target.value)}
-                required
-                placeholder="Street, area, landmark"
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Delivery address</label>
+                <input
+                  value={profileAddress}
+                  onChange={(e) => setProfileAddress(e.target.value)}
+                  required
+                  placeholder="Street, area, landmark"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                />
+              </div>
 
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">Allergens</label>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Allergens</label>
                 <input
                   value={profileAllergens}
                   onChange={(e) => setProfileAllergens(e.target.value)}
                   placeholder="peanut, egg, dairy"
-                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">Default budget (₹)</label>
                 <input
                   type="number"
                   min="1"
                   value={profileBudget}
                   onChange={(e) => setProfileBudget(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
+            <div className="rounded-xl bg-[#07070b] p-2.5 space-y-1">
               <div className="text-[11px] font-medium text-zinc-300">Always enforced in code</div>
-              <ul className="space-y-1 text-[11px] text-zinc-500">
-                <li className="flex items-baseline gap-2">
+              <ul className="space-y-0.5 text-[10.5px] leading-snug text-zinc-500">
+                <li className="flex items-baseline gap-1.5">
                   <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
-                  <span>Closed restaurants and unsafe diet or allergen items are blocked</span>
+                  <span>Closed restaurants and unsafe diet/allergen items blocked</span>
                 </li>
-                <li className="flex items-baseline gap-2">
+                <li className="flex items-baseline gap-1.5">
                   <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
-                  <span>Egg is checked as both diet type and allergen</span>
+                  <span>Egg checked as both diet type and allergen</span>
                 </li>
-                <li className="flex items-baseline gap-2">
+                <li className="flex items-baseline gap-1.5">
                   <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
-                  <span>Prompt-injection menu text is stripped before reaching Genie</span>
+                  <span>Prompt-injection menu text stripped before Genie</span>
                 </li>
-                <li className="flex items-baseline gap-2">
+                <li className="flex items-baseline gap-1.5">
                   <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
-                  <span>Single-use confirmation_id required; orders over ₹2,000 need double confirmation</span>
+                  <span>Single-use confirmation_id; &gt;₹2,000 double confirm</span>
                 </li>
               </ul>
             </div>
 
-            <div className="flex gap-2 pt-1">
+            <div className="flex gap-2 pt-0.5">
               <button
                 type="submit"
-                className="flex-1 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                className="flex-1 h-9 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
               >
                 Save preferences
               </button>
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(false)}
-                className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
+                className="h-9 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
               >
                 Close
               </button>
