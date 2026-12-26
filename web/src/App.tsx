@@ -494,7 +494,6 @@ export default function App() {
   const supportsVoiceInput = Boolean(
     speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition
   );
-  const supportsVoiceOutput = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const authHeaders = (t = token): Record<string, string> =>
     t
@@ -1078,14 +1077,6 @@ export default function App() {
     rec.start();
   };
 
-  const speakText = (text: string) => {
-    if (!supportsVoiceOutput) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.replace(/[*`#]/g, ''));
-    utter.lang = 'en-IN';
-    window.speechSynthesis.speak(utter);
-  };
-
   const startGroupOrder = async () => {
     if (!cart?.restaurantId) {
       setSideError('Add at least one dish to start a group order from that restaurant.');
@@ -1448,11 +1439,7 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div key={m.id} className="flex items-start gap-3">
-                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-400/40 shadow-sm shadow-emerald-500/20 flex items-center justify-center text-[11px] font-extrabold text-emerald-300 select-none">
-                        G
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-2.5">
+                    <div key={m.id} className="space-y-2.5">
                         {m.traces.length > 0 && <ToolGroupToggle traces={m.traces} />}
 
                         {m.isError ? (
@@ -1467,14 +1454,13 @@ export default function App() {
                             {m.content ? (
                               <MarkdownMessage content={m.content} />
                             ) : (
-                              <div className="inline-flex items-center gap-2 text-sm text-zinc-400">
-                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                <span>{streaming ? 'Checking safe restaurants...' : ''}</span>
+                              <div className="text-sm text-zinc-400">
+                                {streaming ? 'Checking safe restaurants...' : ''}
                               </div>
                             )}
 
                             {m.content && (
-                              <div className="relative flex flex-wrap items-center gap-2 pt-0.5">
+                              <div className="pt-0.5">
                                 <button
                                   type="button"
                                   disabled={streaming}
@@ -1498,130 +1484,10 @@ export default function App() {
                                   </svg>
                                   <span>Add to Cart</span>
                                 </button>
-
-                                {supportsVoiceOutput && (
-                                  <button
-                                    type="button"
-                                    onClick={() => speakText(m.content)}
-                                    className="h-8 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d12] hover:border-zinc-700 hover:text-zinc-200 text-[11px] font-medium text-zinc-500 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                                  >
-                                    <svg
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      className="h-3 w-3"
-                                      aria-hidden="true"
-                                    >
-                                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                    </svg>
-                                    <span>Listen</span>
-                                  </button>
-                                )}
-
-                                {openPickerMsgId === m.id && (
-                                  <div
-                                    role="dialog"
-                                    aria-label="Select dishes to add to cart"
-                                    className="absolute left-0 top-10 z-30 w-full max-w-[360px] rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/60 p-3.5 space-y-3"
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="text-xs font-semibold text-zinc-100">
-                                        Add discussed dishes
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setOpenPickerMsgId(null)}
-                                        aria-label="Close dish selector"
-                                        className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
-                                      >
-                                        ×
-                                      </button>
-                                    </div>
-
-                                    {pickerLoading ? (
-                                      <p className="text-xs text-zinc-400 py-3">
-                                        Loading safe menu options...
-                                      </p>
-                                    ) : pickerDishes.length === 0 ? (
-                                      <p className="text-xs text-zinc-500 py-2">
-                                        No safe dishes were inspected in this reply. Ask Genie to check a restaurant menu first.
-                                      </p>
-                                    ) : (
-                                      <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/60 pr-1">
-                                        {pickerDishes.map((d) => {
-                                          const checked = selectedDishIds.includes(d.dishId);
-                                          return (
-                                            <label
-                                              key={d.dishId}
-                                              className="py-2 flex items-start gap-2.5 cursor-pointer hover:bg-zinc-900/40 rounded-lg px-1.5 -mx-1.5"
-                                            >
-                                              <input
-                                                type="checkbox"
-                                                checked={checked}
-                                                onChange={() => toggleDishSelection(d.dishId)}
-                                                className="mt-1 accent-emerald-500 shrink-0"
-                                              />
-                                              <div className="min-w-0 flex-1">
-                                                <div className="flex items-center justify-between gap-2">
-                                                  <span className="text-xs font-medium text-zinc-100 truncate">
-                                                    {d.dishName}
-                                                  </span>
-                                                  <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
-                                                    ₹{d.price}
-                                                  </span>
-                                                </div>
-                                                <div className="text-[11px] text-zinc-500 truncate">
-                                                  {d.restaurantName} · spice {d.spiceLevel}/5 · ~{d.etaMinutes}m
-                                                </div>
-                                              </div>
-                                            </label>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-
-                                    {pickerStatus === 'DIFFERENT_RESTAURANT' ? (
-                                      <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 p-2.5 text-[11px] text-amber-200 space-y-2">
-                                        <p>
-                                          Your cart already has items from {cart?.restaurantName}. Replace cart to switch restaurants?
-                                        </p>
-                                        <button
-                                          type="button"
-                                          onClick={() => void addSelectedDishesToCart(true)}
-                                          className="w-full h-8 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs cursor-pointer"
-                                        >
-                                          Replace cart & add selected
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      pickerStatus && (
-                                        <p className="text-[11px] text-emerald-300">{pickerStatus}</p>
-                                      )
-                                    )}
-
-                                    {pickerDishes.length > 0 && (
-                                      <button
-                                        type="button"
-                                        disabled={selectedDishIds.length === 0}
-                                        onClick={() => void addSelectedDishesToCart(false)}
-                                        className="w-full h-9 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed tabular-nums"
-                                      >
-                                        {selectedDishIds.length === 0
-                                          ? 'Select dishes to add'
-                                          : `Add ${selectedDishIds.length} selected to Cart`}
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
                               </div>
                             )}
                           </div>
                         )}
-                      </div>
                     </div>
                   )
                 )}
@@ -2113,6 +1979,121 @@ export default function App() {
           </Fragment>
         )}
       </div>
+
+      {openPickerMsgId && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setOpenPickerMsgId(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Select dishes to add to cart"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-50">Add discussed dishes</h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Safe options checked against your diet and allergens.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenPickerMsgId(null)}
+                aria-label="Close dish selector"
+                className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {pickerLoading ? (
+              <p className="text-xs text-zinc-400 py-4 text-center">
+                Loading safe menu options...
+              </p>
+            ) : pickerDishes.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-4 text-center">
+                No safe dishes were inspected in this reply. Ask Genie to check a restaurant menu first.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto divide-y divide-zinc-800/60 pr-1">
+                {pickerDishes.map((d) => {
+                  const checked = selectedDishIds.includes(d.dishId);
+                  return (
+                    <label
+                      key={d.dishId}
+                      className="py-2.5 flex items-start gap-3 cursor-pointer hover:bg-zinc-900/50 rounded-xl px-2 -mx-2 transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDishSelection(d.dishId)}
+                        className="mt-1 accent-emerald-500 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-zinc-100 truncate">
+                            {d.dishName}
+                          </span>
+                          <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
+                            ₹{d.price}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                          {d.restaurantName} · spice {d.spiceLevel}/5 · ~{d.etaMinutes}m
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {pickerStatus === 'DIFFERENT_RESTAURANT' ? (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 p-3 text-xs text-amber-200 space-y-2.5">
+                <p>
+                  Your cart already has items from {cart?.restaurantName}. Replace cart to switch restaurants?
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void addSelectedDishesToCart(true)}
+                  className="w-full h-9 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs cursor-pointer"
+                >
+                  Replace cart & add selected
+                </button>
+              </div>
+            ) : (
+              pickerStatus && (
+                <p className="text-xs text-emerald-300">{pickerStatus}</p>
+              )
+            )}
+
+            <div className="flex gap-2 pt-1">
+              {pickerDishes.length > 0 && (
+                <button
+                  type="button"
+                  disabled={selectedDishIds.length === 0}
+                  onClick={() => void addSelectedDishesToCart(false)}
+                  className="flex-1 h-10 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-all cursor-pointer disabled:cursor-not-allowed tabular-nums"
+                >
+                  {selectedDishIds.length === 0
+                    ? 'Select dishes to add'
+                    : `Add ${selectedDishIds.length} selected to Cart`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setOpenPickerMsgId(null)}
+                className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
