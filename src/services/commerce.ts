@@ -174,6 +174,15 @@ export async function searchRestaurants(
      GROUP BY restaurant_id`
   );
   const prepMap = new Map(prepRows.map((p) => [p.restaurant_id, p]));
+  const queryLower = filters.query?.trim().toLowerCase() || '';
+  let dishMatchSet: Set<string> | null = null;
+  if (queryLower) {
+    const matchedRows = await db.query<{ restaurant_id: string }>(
+      'SELECT DISTINCT restaurant_id FROM dishes WHERE LOWER(name) LIKE $1',
+      [`%${queryLower}%`]
+    );
+    dishMatchSet = new Set(matchedRows.map((m) => m.restaurant_id));
+  }
 
   const results: RestaurantSearchResult[] = [];
   for (const row of rows) {
@@ -187,16 +196,10 @@ export async function searchRestaurants(
     }
     if (filters.minRating !== undefined && r.rating < filters.minRating) continue;
     if (filters.maxPriceBand !== undefined && r.priceBand > filters.maxPriceBand) continue;
-    if (filters.query) {
-      const q = filters.query.trim().toLowerCase();
-      const hitName = r.name.toLowerCase().includes(q) || r.cuisine.toLowerCase().includes(q);
-      if (!hitName) {
-        const dishHit = await db.queryOne(
-          'SELECT 1 FROM dishes WHERE restaurant_id = $1 AND LOWER(name) LIKE $2 LIMIT 1',
-          [r.id, `%${q}%`]
-        );
-        if (!dishHit) continue;
-      }
+    if (queryLower) {
+      const hitName =
+        r.name.toLowerCase().includes(queryLower) || r.cuisine.toLowerCase().includes(queryLower);
+      if (!hitName && !dishMatchSet?.has(r.id)) continue;
     }
     const stats = prepMap.get(r.id);
     if (filters.vegOnly && Number(stats?.has_veg) !== 1) continue;

@@ -1000,19 +1000,39 @@ export default function App() {
 
   useEffect(() => {
     if (!token || !activeOrderId) return;
-    const es = new EventSource(
-      `/api/orders/${encodeURIComponent(activeOrderId)}/stream?token=${encodeURIComponent(token)}`
-    );
-    es.onmessage = (ev) => {
+    const controller = new AbortController();
+    void (async () => {
       try {
-        const updated = JSON.parse(ev.data) as OrderRecord;
-        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+        const res = await fetch(`/api/orders/${encodeURIComponent(activeOrderId)}/stream`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() ?? '';
+          for (const block of blocks) {
+            const dataLine = block.split('\n').find((l) => l.startsWith('data: '));
+            if (!dataLine) continue;
+            try {
+              const updated = JSON.parse(dataLine.slice(6)) as OrderRecord;
+              setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+            } catch {
+              // Ignore malformed SSE frame
+            }
+          }
+        }
       } catch {
-        // Ignore malformed SSE frame
+        // Ignore aborted or disconnected stream
       }
-    };
-    es.onerror = () => es.close();
-    return () => es.close();
+    })();
+    return () => controller.abort();
   }, [token, activeOrderId]);
 
   const submitAuth = async (e: React.FormEvent) => {
@@ -2242,7 +2262,7 @@ export default function App() {
                         title="Right-click to rename"
                         className="min-w-0 flex-1 text-left cursor-pointer"
                       >
-                        <div className="text-xs font-medium truncate">{t.title}</div>
+                        <div className="text-[13px] font-normal truncate">{t.title}</div>
                       </button>
                     )}
 
@@ -2503,7 +2523,7 @@ export default function App() {
               </svg>
               <span>Cart</span>
               {(cart?.itemCount ?? 0) > 0 && (
-                <span className="text-[11px] font-bold tabular-nums text-zinc-950/80">
+                <span className="text-xs font-bold tabular-nums text-zinc-950/80">
                   · {cart?.itemCount}
                 </span>
               )}
@@ -2513,7 +2533,7 @@ export default function App() {
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6 bg-[radial-gradient(ellipse_60%_38%_at_50%_0%,rgba(16,185,129,0.065),transparent_70%)]"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-3 sm:pt-6 sm:pb-3 bg-[radial-gradient(ellipse_60%_38%_at_50%_0%,rgba(16,185,129,0.065),transparent_70%)]"
           >
             {messages.length === 0 ? (
               <div className="relative max-w-[680px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
@@ -2598,32 +2618,26 @@ export default function App() {
                                       const inCart =
                                         cart?.items.some((item) => item.dishId === dish.dishId) ??
                                         false;
-                                      const dietDotClass =
+                                      const dietLabel =
                                         dish.vegType === 'veg'
-                                          ? 'bg-emerald-400'
+                                          ? 'Veg'
                                           : dish.vegType === 'egg'
-                                            ? 'bg-amber-300'
-                                            : 'bg-rose-400';
+                                            ? 'Egg'
+                                            : 'Non-veg';
                                       return (
                                         <div
                                           key={dish.dishId}
                                           className="tg-rim rounded-xl border border-white/[0.08] bg-zinc-950/70 px-3 py-3 flex items-center justify-between gap-2.5"
                                         >
                                           <div className="min-w-0 flex-1 space-y-0.5">
-                                            <div className="flex items-center gap-1.5 min-w-0">
-                                              <span
-                                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${dietDotClass}`}
-                                                aria-hidden="true"
-                                              />
-                                              <span className="truncate text-[13px] font-medium text-zinc-100">
-                                                {dish.dishName}
-                                              </span>
+                                            <div className="truncate text-sm font-medium text-zinc-100">
+                                              {dish.dishName}
                                             </div>
-                                            <div className="truncate text-[11px] text-zinc-400">
+                                            <div className="truncate text-xs text-zinc-400">
                                               {dish.restaurantName}
                                             </div>
-                                            <div className="text-[11px] text-zinc-400/80 tabular-nums">
-                                              {dish.etaMinutes} min · Spice {dish.spiceLevel}/5
+                                            <div className="text-xs text-zinc-400/85 tabular-nums">
+                                              {dietLabel} · {dish.etaMinutes} min · Spice {dish.spiceLevel}/5
                                               {dish.jainFriendly ? ' · Jain' : ''}
                                             </div>
                                           </div>
@@ -2635,7 +2649,7 @@ export default function App() {
                                               type="button"
                                               disabled={streaming || addStatus === 'adding'}
                                               onClick={() => void addQuickDishToCart(m.id, dish)}
-                                              className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
                                                 addStatus === 'added' || inCart
                                                   ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
                                                   : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
@@ -2700,7 +2714,7 @@ export default function App() {
                                     onClick={() => void copyReply(m.id, m.content)}
                                     aria-label="Copy reply"
                                     title="Copy reply"
-                                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
                                   >
                                     <svg
                                       viewBox="0 0 24 24"
@@ -2724,7 +2738,7 @@ export default function App() {
                                     onClick={() => toggleSpeakReply(m.id, m.content)}
                                     aria-label={speakingMsgId === m.id ? 'Stop listening' : 'Listen to reply'}
                                     title={speakingMsgId === m.id ? 'Stop' : 'Listen'}
-                                    className={`inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer ${
+                                    className={`inline-flex items-center gap-1 text-xs transition-colors cursor-pointer ${
                                       speakingMsgId === m.id
                                         ? 'text-emerald-300 hover:text-emerald-200'
                                         : 'text-zinc-400 hover:text-zinc-200'
@@ -2761,7 +2775,7 @@ export default function App() {
                                 {m.createdAt && (
                                   <time
                                     dateTime={m.createdAt}
-                                    className="text-[11px] text-zinc-600 tabular-nums"
+                                    className="text-xs text-zinc-500 tabular-nums"
                                   >
                                     {formatMessageTimestamp(m.createdAt)}
                                   </time>
@@ -2799,13 +2813,13 @@ export default function App() {
             )}
           </div>
 
-          <div className="relative shrink-0 px-4 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+          <div className="relative shrink-0 px-4 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
             {messages.length > 0 && !isNearBottom && (
               <div className="flex justify-center -mt-10 mb-2 pointer-events-none">
                 <button
                   type="button"
                   onClick={jumpToLatest}
-                  className="pointer-events-auto h-7 px-3 rounded-full border border-zinc-700/90 bg-[#0d0d13]/95 backdrop-blur hover:bg-zinc-800 text-[11px] font-medium text-zinc-200 shadow-lg shadow-black/50 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  className="pointer-events-auto h-7 px-3 rounded-full border border-zinc-700/90 bg-[#0d0d13]/95 backdrop-blur hover:bg-zinc-800 text-xs font-medium text-zinc-200 shadow-lg shadow-black/50 inline-flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <svg
                     viewBox="0 0 24 24"

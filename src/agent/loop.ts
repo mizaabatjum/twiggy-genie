@@ -663,14 +663,21 @@ function sleep(ms: number): Promise<void> {
 async function fetchLlmWithRetry(
   url: string,
   init: RequestInit,
-  maxRetries = 4
+  maxRetries = 2,
+  totalBudgetMs = 75_000
 ): Promise<{ response: Response; payload: LlmResponse }> {
+  const deadline = Date.now() + totalBudgetMs;
   let attempt = 0;
   while (true) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 500) {
+      throw new Error('Upstream LLM request timed out before completing.');
+    }
+    const attemptTimeoutMs = Math.min(25_000, remainingMs);
     try {
       const response = await fetch(url, {
         ...init,
-        signal: AbortSignal.timeout(45_000)
+        signal: AbortSignal.timeout(attemptTimeoutMs)
       });
       const rawText = await response.text();
       let payload: LlmResponse = {};
@@ -688,17 +695,20 @@ async function fetchLlmWithRetry(
       const retryAfterSec = Number(response.headers.get('retry-after'));
       const backoffMs =
         Number.isFinite(retryAfterSec) && retryAfterSec > 0
-          ? Math.min(30_000, Math.round(retryAfterSec * 1000))
-          : Math.min(30_000, Math.round(2000 * 2 ** attempt));
+          ? Math.min(10_000, Math.round(retryAfterSec * 1000))
+          : Math.min(10_000, Math.round(1500 * 2 ** attempt));
+      if (Date.now() + backoffMs >= deadline) {
+        return { response, payload };
+      }
       attempt++;
       await sleep(backoffMs);
     } catch (err) {
-      if (attempt >= maxRetries) {
+      if (attempt >= maxRetries || Date.now() + 1500 >= deadline) {
         throw err;
       }
       attempt++;
-      const backoffMs = Math.min(30_000, Math.round(2000 * 2 ** attempt));
-      await sleep(backoffMs);
+      const backoffMs = Math.min(10_000, Math.round(1500 * 2 ** attempt));
+      await sleep(Math.min(backoffMs, Math.max(0, deadline - Date.now() - 500)));
     }
   }
 }
