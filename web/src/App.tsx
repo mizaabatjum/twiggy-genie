@@ -226,7 +226,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className="rounded-md bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 font-mono text-[12px] text-emerald-300"
+          className="rounded-md bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 font-mono text-[12px] text-zinc-200"
         >
           {token.slice(1, -1)}
         </code>
@@ -269,7 +269,7 @@ function MarkdownMessage({ content }: { content: string }) {
       ) : (
         <ul
           key={blockKey++}
-          className="list-disc list-outside pl-5 space-y-1.5 text-sm marker:text-emerald-400/80"
+          className="list-disc list-outside pl-5 space-y-1.5 text-sm marker:text-zinc-500"
         >
           {items}
         </ul>
@@ -383,7 +383,7 @@ function ToolGroupToggle({ traces }: { traces: ToolTrace[] }) {
         <div className="min-w-0 flex items-center gap-2 text-xs">
           <span
             className={`font-medium shrink-0 tabular-nums ${
-              errorCount > 0 ? 'text-amber-300' : 'text-emerald-300'
+              errorCount > 0 ? 'text-amber-300' : 'text-zinc-300'
             }`}
           >
             {traces.length} {traces.length === 1 ? 'tool' : 'tools'} · {totalMs}ms
@@ -412,7 +412,7 @@ function ToolGroupToggle({ traces }: { traces: ToolTrace[] }) {
             <div key={trace.id || i} className="px-3 py-2 flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] font-medium text-emerald-400">
+                  <span className="font-mono text-[11px] font-medium text-zinc-200">
                     {trace.tool}
                   </span>
                   {trace.isError && (
@@ -1071,15 +1071,6 @@ export default function App() {
     }
   };
 
-  const clearConversation = async () => {
-    if (!token) return;
-    setOpenPickerMsgId(null);
-    await fetch('/api/chat/history', { method: 'DELETE', headers: authHeaders() }).catch(
-      () => undefined
-    );
-    setMessages([]);
-  };
-
   const exitVoiceMode = () => {
     voiceModeRef.current = false;
     setVoiceMode(false);
@@ -1432,16 +1423,6 @@ export default function App() {
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
           <div className="absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void clearConversation()}
-                disabled={streaming}
-                className="h-8 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40"
-              >
-                New chat
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
