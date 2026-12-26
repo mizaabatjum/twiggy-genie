@@ -282,6 +282,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             emit('done', {
               reply: result.reply,
               traces: result.traces,
+              suggestedDishes: result.suggestedDishes,
               model: result.model,
               promptTokens: result.promptTokens,
               completionTokens: result.completionTokens,

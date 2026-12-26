@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg';
+type RailTab = 'orders' | 'settings';
 
 interface User {
   id: string;
@@ -22,11 +23,24 @@ interface ToolTrace {
   durationMs: number;
 }
 
+interface SuggestedDish {
+  dishId: string;
+  dishName: string;
+  restaurantId: string;
+  restaurantName: string;
+  price: number;
+  vegType: 'veg' | 'egg' | 'nonveg';
+  jainFriendly: boolean;
+  spiceLevel: number;
+  etaMinutes: number;
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   traces: ToolTrace[];
+  suggestedDishes?: SuggestedDish[];
   isError?: boolean;
 }
 
@@ -110,6 +124,208 @@ function isToolTrace(value: Record<string, unknown>): value is Record<string, un
   );
 }
 
+function isSuggestedDishArray(value: unknown): value is SuggestedDish[] {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (item) =>
+      item &&
+      typeof item === 'object' &&
+      typeof (item as Record<string, unknown>).dishId === 'string' &&
+      typeof (item as Record<string, unknown>).dishName === 'string' &&
+      typeof (item as Record<string, unknown>).price === 'number'
+  );
+}
+
+function describeToolTrace(trace: ToolTrace): string {
+  const args = trace.args ?? {};
+  switch (trace.tool) {
+    case 'search_restaurants': {
+      const bits: string[] = [];
+      if (typeof args.city === 'string' && args.city) bits.push(args.city);
+      if (typeof args.cuisine === 'string' && args.cuisine) bits.push(args.cuisine);
+      if (typeof args.query === 'string' && args.query) bits.push(`"${args.query}"`);
+      if (args.vegOnly === true) bits.push('veg');
+      if (args.jainOnly === true) bits.push('Jain');
+      return bits.length > 0
+        ? `Searched open restaurants (${bits.join(', ')})`
+        : 'Searched open restaurants near you';
+    }
+    case 'get_menu': {
+      const rid = typeof args.restaurant_id === 'string' ? args.restaurant_id : 'restaurant';
+      return `Inspected safe menu options at ${rid}`;
+    }
+    case 'add_to_cart': {
+      const dish = typeof args.dish_id === 'string' ? args.dish_id : 'dish';
+      const qty = typeof args.quantity === 'number' ? args.quantity : 1;
+      return qty === 0 ? `Removed ${dish} from cart` : `Added ${qty}x ${dish} to cart`;
+    }
+    case 'view_cart':
+      return 'Checked current cart items and total';
+    case 'preview_order':
+      return 'Generated order preview and single-use confirmation ID';
+    case 'place_order':
+      return 'Submitted confirmed order with safety lock';
+    case 'track_order':
+      return 'Checked live order status and ETA';
+    case 'cancel_order':
+      return 'Requested order cancellation';
+    default:
+      return `Executed ${trace.tool}`;
+  }
+}
+
+function summarizeToolGroup(traces: ToolTrace[]): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const t of traces) {
+    if (seen.has(t.tool)) continue;
+    seen.add(t.tool);
+    if (t.tool === 'search_restaurants') parts.push('Searched spots');
+    else if (t.tool === 'get_menu') parts.push('checked menus');
+    else if (t.tool === 'add_to_cart') parts.push('updated cart');
+    else if (t.tool === 'view_cart') parts.push('reviewed cart');
+    else if (t.tool === 'preview_order') parts.push('previewed order');
+    else if (t.tool === 'place_order') parts.push('placed order');
+    else if (t.tool === 'track_order') parts.push('tracked order');
+    else if (t.tool === 'cancel_order') parts.push('cancelled order');
+  }
+  if (parts.length === 0) return 'Ran MCP tools';
+  const joined = parts.join(', ');
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+}
+
+function extractRestaurantIdsFromTraces(traces: ToolTrace[]): string[] {
+  const ids = new Set<string>();
+  for (const t of traces) {
+    if (t.tool === 'get_menu' && typeof t.args.restaurant_id === 'string' && !t.isError) {
+      ids.add(t.args.restaurant_id);
+    }
+  }
+  return Array.from(ids);
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      nodes.push(
+        <strong key={key++} className="font-semibold text-zinc-50">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push(
+        <code
+          key={key++}
+          className="rounded-md bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 font-mono text-[12px] text-emerald-300"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(
+        <em key={key++} className="italic text-zinc-200">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function MarkdownMessage({ content }: { content: string }) {
+  const lines = content.split('\n');
+  const blocks: React.ReactNode[] = [];
+  let listItems: { ordered: boolean; text: string }[] = [];
+  let blockKey = 0;
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    const ordered = listItems[0].ordered;
+    const items = listItems.map((item, idx) => (
+      <li key={idx} className="leading-6 text-zinc-200 pl-1">
+        {renderInlineMarkdown(item.text)}
+      </li>
+    ));
+    blocks.push(
+      ordered ? (
+        <ol key={blockKey++} className="list-decimal list-outside pl-5 space-y-1.5 text-sm">
+          {items}
+        </ol>
+      ) : (
+        <ul
+          key={blockKey++}
+          className="list-disc list-outside pl-5 space-y-1.5 text-sm marker:text-emerald-400/80"
+        >
+          {items}
+        </ul>
+      )
+    );
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+
+    const bulletMatch = /^[-*•]\s+(.*)$/.exec(line);
+    if (bulletMatch) {
+      if (listItems.length > 0 && listItems[0].ordered) flushList();
+      listItems.push({ ordered: false, text: bulletMatch[1] });
+      continue;
+    }
+
+    const orderedMatch = /^\d+\.\s+(.*)$/.exec(line);
+    if (orderedMatch) {
+      if (listItems.length > 0 && !listItems[0].ordered) flushList();
+      listItems.push({ ordered: true, text: orderedMatch[1] });
+      continue;
+    }
+
+    flushList();
+
+    const headingMatch = /^#{1,3}\s+(.*)$/.exec(line);
+    if (headingMatch) {
+      blocks.push(
+        <h4
+          key={blockKey++}
+          className="text-sm font-semibold text-zinc-50 tracking-tight pt-1"
+        >
+          {renderInlineMarkdown(headingMatch[1])}
+        </h4>
+      );
+      continue;
+    }
+
+    blocks.push(
+      <p key={blockKey++} className="text-sm leading-6 text-zinc-200">
+        {renderInlineMarkdown(line)}
+      </p>
+    );
+  }
+
+  flushList();
+
+  return <div className="space-y-2.5">{blocks}</div>;
+}
+
 const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const DIET_LABELS: Record<Diet, string> = {
@@ -144,6 +360,79 @@ function formatErrorCopy(raw: string): string {
   return raw;
 }
 
+function ToolGroupToggle({ traces }: { traces: ToolTrace[] }) {
+  const [open, setOpen] = useState(false);
+  if (traces.length === 0) return null;
+
+  const totalMs = traces.reduce((sum, t) => sum + t.durationMs, 0);
+  const errorCount = traces.filter((t) => t.isError).length;
+  const summary = summarizeToolGroup(traces);
+
+  return (
+    <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b10] overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-zinc-900/60 transition-colors cursor-pointer"
+      >
+        <div className="min-w-0 flex items-center gap-2 text-xs">
+          <span
+            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+              errorCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+            }`}
+          />
+          <span className="font-medium text-zinc-200 shrink-0 tabular-nums">
+            {traces.length} {traces.length === 1 ? 'tool' : 'tools'} · {totalMs}ms
+          </span>
+          <span className="text-zinc-500 truncate">{summary}</span>
+        </div>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="border-t border-zinc-800/70 divide-y divide-zinc-800/50 bg-[#07070b]">
+          {traces.map((trace, i) => (
+            <div key={trace.id || i} className="px-3 py-2 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] font-medium text-emerald-400">
+                    {trace.tool}
+                  </span>
+                  {trace.isError && (
+                    <span className="rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-[10px] font-medium text-red-300">
+                      blocked
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-snug">
+                  {describeToolTrace(trace)}
+                </p>
+              </div>
+              <span className="text-[10px] font-mono text-zinc-600 tabular-nums shrink-0 pt-0.5">
+                {trace.durationMs}ms
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('twiggy_token'));
   const [user, setUser] = useState<User | null>(null);
@@ -170,23 +459,36 @@ export default function App() {
   const [highBudgetConfirmed, setHighBudgetConfirmed] = useState(false);
   const [sideError, setSideError] = useState('');
   const [profileError, setProfileError] = useState('');
-  const [showProfile, setShowProfile] = useState(false);
-  const [showRail, setShowRail] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  const [railTab, setRailTab] = useState<RailTab>('orders');
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
   const [profileAllergens, setProfileAllergens] = useState('');
   const [profileBudget, setProfileBudget] = useState('500');
+
   const [contextCue, setContextCue] = useState<SuggestionContextView | null>(null);
   const [groupOrders, setGroupOrders] = useState<GroupOrderView[]>([]);
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const [openPickerMsgId, setOpenPickerMsgId] = useState<string | null>(null);
+  const [pickerDishes, setPickerDishes] = useState<SuggestedDish[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [selectedDishIds, setSelectedDishIds] = useState<string[]>([]);
+  const [pickerStatus, setPickerStatus] = useState('');
+
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const speechWin: SpeechRecognitionWindow = window;
-  const supportsVoiceInput = Boolean(speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition);
+  const supportsVoiceInput = Boolean(
+    speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition
+  );
   const supportsVoiceOutput = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const authHeaders = (t = token): Record<string, string> =>
@@ -212,25 +514,17 @@ export default function App() {
       if (!cRes.ok || !oRes.ok || !gRes.ok) {
         setSideError('Failed to refresh cart or orders.');
       }
-      let hasActivity = false;
       if (cRes.ok) {
-        const nextCart = (await cRes.json()) as CartSummary;
-        setCart(nextCart);
-        if (nextCart.itemCount > 0) hasActivity = true;
+        setCart((await cRes.json()) as CartSummary);
       }
       if (oRes.ok) {
         const oData = (await oRes.json()) as { orders?: OrderRecord[] };
-        const nextOrders = oData.orders ?? [];
-        setOrders(nextOrders);
-        if (nextOrders.length > 0) hasActivity = true;
+        setOrders(oData.orders ?? []);
       }
       if (gRes.ok) {
         const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
-        const nextGroups = gData.groupOrders ?? [];
-        setGroupOrders(nextGroups);
-        if (nextGroups.length > 0) hasActivity = true;
+        setGroupOrders(gData.groupOrders ?? []);
       }
-      if (hasActivity) setShowRail(true);
     } catch {
       setSideError('Network error while refreshing cart or orders.');
     }
@@ -255,28 +549,29 @@ export default function App() {
       const pData = (await pRes.json()) as { user: User };
       setUser(pData.user);
       syncProfileForm(pData.user);
-      const nextCart = (await cRes.json()) as CartSummary;
-      setCart(nextCart);
-      const oData = (await oRes.json()) as { orders?: OrderRecord[] };
-      const nextOrders = oData.orders ?? [];
-      setOrders(nextOrders);
-      const hData = (await hRes.json()) as { messages?: ChatMessage[] };
-      setMessages(hData.messages ?? []);
+      if (cRes.ok) {
+        setCart((await cRes.json()) as CartSummary);
+      }
+      if (oRes.ok) {
+        const oData = (await oRes.json()) as { orders?: OrderRecord[] };
+        setOrders(oData.orders ?? []);
+      }
+      if (hRes.ok) {
+        const hData = (await hRes.json()) as { messages?: ChatMessage[] };
+        setMessages(hData.messages ?? []);
+      }
       if (ctxRes.ok) {
         setContextCue((await ctxRes.json()) as SuggestionContextView);
       }
-      let nextGroups: GroupOrderView[] = [];
       if (gRes.ok) {
         const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
-        nextGroups = gData.groupOrders ?? [];
-        setGroupOrders(nextGroups);
+        setGroupOrders(gData.groupOrders ?? []);
       }
       const urlGroup = new URLSearchParams(window.location.search).get('group');
       if (urlGroup) {
         setJoinCode(urlGroup);
-        setShowRail(true);
-      } else {
-        setShowRail(nextCart.itemCount > 0 || nextOrders.length > 0 || nextGroups.length > 0);
+        setRailTab('orders');
+        setMobileRailOpen(true);
       }
     } catch {
       setSideError('Failed to reach backend server.');
@@ -294,13 +589,13 @@ export default function App() {
   }, [messages, streaming]);
 
   useEffect(() => {
-    if (!showProfile) return;
+    if (!openPickerMsgId) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowProfile(false);
+      if (e.key === 'Escape') setOpenPickerMsgId(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showProfile]);
+  }, [openPickerMsgId]);
 
   const activeOrderId = orders.find(
     (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
@@ -312,8 +607,12 @@ export default function App() {
       `/api/orders/${encodeURIComponent(activeOrderId)}/stream?token=${encodeURIComponent(token)}`
     );
     es.onmessage = (ev) => {
-      const updated = JSON.parse(ev.data) as OrderRecord;
-      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      try {
+        const updated = JSON.parse(ev.data) as OrderRecord;
+        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      } catch {
+        // Ignore malformed SSE frame
+      }
     };
     es.onerror = () => es.close();
     return () => es.close();
@@ -370,16 +669,19 @@ export default function App() {
     setMessages([]);
     setCart(null);
     setOrders([]);
+    setGroupOrders([]);
     setPreview(null);
-    setShowRail(false);
-    setShowProfile(false);
+    setOpenPickerMsgId(null);
+    setMobileRailOpen(false);
     setSideError('');
+    setProfileError('');
   };
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || streaming || !token) return;
     setSideError('');
+    setOpenPickerMsgId(null);
     setInput('');
     setStreaming(true);
 
@@ -394,7 +696,8 @@ export default function App() {
       id: assistantId,
       role: 'assistant',
       content: '',
-      traces: []
+      traces: [],
+      suggestedDishes: []
     };
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
 
@@ -454,6 +757,12 @@ export default function App() {
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
+          } else if (eventName === 'done' && isSuggestedDishArray(payload.suggestedDishes)) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, suggestedDishes: payload.suggestedDishes } : m
+              )
+            );
           } else if (eventName === 'error') {
             const msg = formatErrorCopy(String(payload.message ?? 'Agent error.'));
             setMessages((prev) =>
@@ -488,83 +797,224 @@ export default function App() {
     chatAbortRef.current?.abort();
   };
 
+  const openDishPicker = async (msg: ChatMessage) => {
+    if (openPickerMsgId === msg.id) {
+      setOpenPickerMsgId(null);
+      return;
+    }
+    setOpenPickerMsgId(msg.id);
+    setSelectedDishIds([]);
+    setPickerStatus('');
+
+    if (msg.suggestedDishes && msg.suggestedDishes.length > 0) {
+      setPickerDishes(msg.suggestedDishes);
+      setPickerLoading(false);
+      return;
+    }
+
+    const restaurantIds = extractRestaurantIdsFromTraces(msg.traces);
+    if (restaurantIds.length === 0) {
+      setPickerDishes([]);
+      setPickerLoading(false);
+      return;
+    }
+
+    setPickerLoading(true);
+    try {
+      const loaded: SuggestedDish[] = [];
+      const seen = new Set<string>();
+      const lowerContent = msg.content.toLowerCase();
+
+      for (const rId of restaurantIds.slice(0, 3)) {
+        const res = await fetch(
+          `/api/restaurants/${encodeURIComponent(rId)}/menu?safeForUser=true`,
+          { headers: authHeaders() }
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          restaurant?: { id?: string; name?: string; isOpen?: boolean };
+          dishes?: Array<{
+            id: string;
+            name: string;
+            price: number;
+            vegType: 'veg' | 'egg' | 'nonveg';
+            jainFriendly: boolean;
+            spiceLevel: number;
+            etaMinutes: number;
+          }>;
+        };
+        if (!data.restaurant?.isOpen || !Array.isArray(data.dishes)) continue;
+        for (const d of data.dishes) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          loaded.push({
+            dishId: d.id,
+            dishName: d.name,
+            restaurantId: data.restaurant.id ?? rId,
+            restaurantName: data.restaurant.name ?? rId,
+            price: d.price,
+            vegType: d.vegType,
+            jainFriendly: d.jainFriendly,
+            spiceLevel: d.spiceLevel,
+            etaMinutes: d.etaMinutes
+          });
+        }
+      }
+
+      const mentioned = loaded.filter((d) => lowerContent.includes(d.dishName.toLowerCase()));
+      const rest = loaded.filter((d) => !lowerContent.includes(d.dishName.toLowerCase()));
+      setPickerDishes([...mentioned, ...rest].slice(0, 12));
+    } catch {
+      setPickerStatus('Could not load menu options.');
+    } finally {
+      setPickerLoading(false);
+    }
+  };
+
+  const toggleDishSelection = (dishId: string) => {
+    setSelectedDishIds((prev) =>
+      prev.includes(dishId) ? prev.filter((id) => id !== dishId) : [...prev, dishId]
+    );
+  };
+
+  const addSelectedDishesToCart = async (replaceCart = false) => {
+    if (selectedDishIds.length === 0) return;
+    setPickerStatus('');
+    setSideError('');
+    setPreview(null);
+    setHighBudgetConfirmed(false);
+
+    let added = 0;
+    for (let i = 0; i < selectedDishIds.length; i++) {
+      const dishId = selectedDishIds[i];
+      try {
+        const res = await fetch('/api/cart/items', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            dishId,
+            quantity: 1,
+            replaceCart: replaceCart && i === 0
+          })
+        });
+        const data = (await res.json()) as CartSummary & { error?: string; code?: string };
+        if (!res.ok) {
+          if (data.code === 'DIFFERENT_RESTAURANT') {
+            setPickerStatus('DIFFERENT_RESTAURANT');
+            return;
+          }
+          setPickerStatus(data.error || 'Could not add selected dish.');
+          return;
+        }
+        setCart(data);
+        added += 1;
+      } catch {
+        setPickerStatus('Network error while adding to cart.');
+        return;
+      }
+    }
+
+    setRailTab('orders');
+    setMobileRailOpen(true);
+    setSelectedDishIds([]);
+    setPickerStatus(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to your cart.`);
+    setTimeout(() => setOpenPickerMsgId(null), 900);
+  };
+
   const updateCartItem = async (dishId: string, nextQty: number) => {
     setSideError('');
     setPreview(null);
     setHighBudgetConfirmed(false);
-    const res = await fetch('/api/cart/items', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ dishId, quantity: Math.max(0, nextQty), setAbsolute: true })
-    });
-    const data = (await res.json()) as CartSummary & { error?: string };
-    if (!res.ok) {
-      setSideError(data.error || 'Could not update cart.');
-      return;
+    try {
+      const res = await fetch('/api/cart/items', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ dishId, quantity: Math.max(0, nextQty), setAbsolute: true })
+      });
+      const data = (await res.json()) as CartSummary & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Could not update cart.');
+        return;
+      }
+      setCart(data);
+    } catch {
+      setSideError('Network error while updating cart.');
     }
-    setCart(data);
   };
 
   const requestPreview = async () => {
     setSideError('');
     setHighBudgetConfirmed(false);
-    const res = await fetch('/api/cart/preview', { method: 'POST', headers: authHeaders() });
-    const data = (await res.json()) as {
-      confirmationId?: string;
-      total?: number;
-      requiresHighBudgetConfirm?: boolean;
-      error?: string;
-    };
-    if (!res.ok || !data.confirmationId) {
-      setSideError(data.error || 'Could not preview order.');
-      return;
+    try {
+      const res = await fetch('/api/cart/preview', { method: 'POST', headers: authHeaders() });
+      const data = (await res.json()) as {
+        confirmationId?: string;
+        total?: number;
+        requiresHighBudgetConfirm?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.confirmationId) {
+        setSideError(data.error || 'Could not preview order.');
+        return;
+      }
+      setPreview({
+        confirmationId: data.confirmationId,
+        total: data.total ?? 0,
+        requiresHighBudgetConfirm: data.requiresHighBudgetConfirm === true
+      });
+    } catch {
+      setSideError('Network error while previewing order.');
     }
-    setPreview({
-      confirmationId: data.confirmationId,
-      total: data.total ?? 0,
-      requiresHighBudgetConfirm: data.requiresHighBudgetConfirm === true
-    });
   };
 
   const confirmPlaceOrder = async () => {
     if (!preview) return;
     setSideError('');
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        confirmationId: preview.confirmationId,
-        confirmHighBudget: highBudgetConfirmed
-      })
-    });
-    const data = (await res.json()) as OrderRecord & { error?: string };
-    if (!res.ok) {
-      setSideError(data.error || 'Order placement blocked.');
-      return;
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          confirmationId: preview.confirmationId,
+          confirmHighBudget: highBudgetConfirmed
+        })
+      });
+      const data = (await res.json()) as OrderRecord & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Order placement blocked.');
+        return;
+      }
+      setPreview(null);
+      setHighBudgetConfirmed(false);
+      await refreshCartAndOrders();
+    } catch {
+      setSideError('Network error while placing order.');
     }
-    setPreview(null);
-    setHighBudgetConfirmed(false);
-    await refreshCartAndOrders();
   };
 
   const cancelOrderById = async (orderId: string) => {
     setSideError('');
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
-      method: 'POST',
-      headers: authHeaders()
-    });
-    const data = (await res.json()) as OrderRecord & { error?: string };
-    if (!res.ok) {
-      setSideError(data.error || 'Could not cancel order.');
-      return;
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = (await res.json()) as OrderRecord & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Could not cancel order.');
+        return;
+      }
+      await refreshCartAndOrders();
+    } catch {
+      setSideError('Network error while cancelling order.');
     }
-    await refreshCartAndOrders();
   };
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSideError('');
     setProfileError('');
+    setProfileSaved(false);
     try {
       const res = await fetch('/api/profile', {
         method: 'PATCH',
@@ -581,19 +1031,21 @@ export default function App() {
       });
       const data = (await res.json()) as { user?: User; error?: string };
       if (!res.ok || !data.user) {
-        setProfileError(data.error || 'Could not save profile.');
+        setProfileError(data.error || 'Could not save settings.');
         return;
       }
       setUser(data.user);
       setPreview(null);
-      setShowProfile(false);
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 2000);
     } catch {
-      setProfileError('Could not reach server to save profile.');
+      setProfileError('Could not reach server to save settings.');
     }
   };
 
   const clearConversation = async () => {
     if (!token) return;
+    setOpenPickerMsgId(null);
     await fetch('/api/chat/history', { method: 'DELETE', headers: authHeaders() }).catch(
       () => undefined
     );
@@ -626,7 +1078,7 @@ export default function App() {
   const speakText = (text: string) => {
     if (!supportsVoiceOutput) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(text.replace(/[*`#]/g, ''));
     utter.lang = 'en-IN';
     window.speechSynthesis.speak(utter);
   };
@@ -637,17 +1089,21 @@ export default function App() {
       return;
     }
     setSideError('');
-    const res = await fetch('/api/group-orders', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ restaurantId: cart.restaurantId })
-    });
-    const data = (await res.json()) as GroupOrderView & { error?: string };
-    if (!res.ok) {
-      setSideError(data.error || 'Could not start group order.');
-      return;
+    try {
+      const res = await fetch('/api/group-orders', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ restaurantId: cart.restaurantId })
+      });
+      const data = (await res.json()) as GroupOrderView & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Could not start group order.');
+        return;
+      }
+      await refreshCartAndOrders();
+    } catch {
+      setSideError('Network error while starting group order.');
     }
-    await refreshCartAndOrders();
   };
 
   const joinGroupOrder = async (e: React.FormEvent) => {
@@ -655,16 +1111,22 @@ export default function App() {
     const code = joinCode.trim();
     if (!code) return;
     setSideError('');
-    const res = await fetch(`/api/group-orders/${encodeURIComponent(code)}`, {
-      headers: authHeaders()
-    });
-    const data = (await res.json()) as GroupOrderView & { error?: string };
-    if (!res.ok) {
-      setSideError(data.error || 'Group order not found.');
-      return;
+    try {
+      const res = await fetch(`/api/group-orders/${encodeURIComponent(code)}`, {
+        headers: authHeaders()
+      });
+      const data = (await res.json()) as GroupOrderView & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Group order not found.');
+        return;
+      }
+      setGroupOrders((prev) =>
+        prev.some((g) => g.inviteCode === data.inviteCode) ? prev : [data, ...prev]
+      );
+      setJoinCode('');
+    } catch {
+      setSideError('Network error while joining group order.');
     }
-    setGroupOrders((prev) => (prev.some((g) => g.inviteCode === data.inviteCode) ? prev : [data, ...prev]));
-    setJoinCode('');
   };
 
   const closeGroupOrderByHost = async (inviteCode: string) => {
@@ -694,15 +1156,24 @@ export default function App() {
 
   if (!token || !user) {
     return (
-      <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#050507] flex items-center justify-center p-4 relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[420px] w-[420px] rounded-full bg-emerald-500/10 blur-[120px]"
+        />
         <form
           onSubmit={submitAuth}
-          className="w-full max-w-md bg-[#0d0d11] border border-zinc-800/80 rounded-2xl p-8"
+          className="relative w-full max-w-md bg-[#0c0c11]/95 backdrop-blur border border-zinc-800/80 rounded-2xl p-8 shadow-2xl"
         >
-          <h1 className="text-2xl font-extrabold tracking-tighter mb-2">
-            <span className="text-zinc-100">twiggy</span>
-            <span className="text-emerald-400 ml-1">genie</span>
-          </h1>
+          <div className="flex items-center gap-2.5 mb-2">
+            <span className="h-8 w-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-xs font-extrabold text-emerald-400 select-none">
+              G
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tighter">
+              <span className="text-zinc-100">twiggy</span>
+              <span className="text-emerald-400 ml-1">genie</span>
+            </h1>
+          </div>
           <p className="text-sm text-zinc-400 mb-6">
             Order food safely over MCP with code-enforced guardrails.
           </p>
@@ -831,102 +1302,137 @@ export default function App() {
     );
   }
 
+  const railBadgeCount = (cart?.itemCount ?? 0) + orders.filter((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED').length;
+
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-[#050507] text-zinc-100">
-      <header className="shrink-0 h-14 border-b border-zinc-800/60 bg-[#050507]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3">
-        <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
-          <span className="text-zinc-100">twiggy</span>
-          <span className="text-emerald-400 ml-1">genie</span>
-        </span>
+      <header className="shrink-0 h-14 border-b border-zinc-800/70 bg-[#050507]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
+        <div className="flex items-center gap-2.5">
+          <span className="h-7 w-7 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
+            G
+          </span>
+          <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
+            <span className="text-zinc-100">twiggy</span>
+            <span className="text-emerald-400 ml-1">genie</span>
+          </span>
+        </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowProfile(true)}
-            className="h-10 px-3 rounded-lg text-xs font-medium text-zinc-300 hover:bg-zinc-900 transition-colors cursor-pointer"
+            onClick={() => setMobileRailOpen((v) => !v)}
+            className="lg:hidden h-9 px-3 rounded-full border border-zinc-800 bg-[#0e0e14] text-xs font-medium text-zinc-200 hover:border-zinc-700 transition-colors cursor-pointer tabular-nums"
           >
-            Profile
+            Panel{railBadgeCount > 0 ? ` (${railBadgeCount})` : ''}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowRail((v) => !v)}
-            className={`h-10 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums ${
-              showRail
-                ? 'bg-zinc-900 text-zinc-100'
-                : 'text-zinc-300 hover:bg-zinc-900'
-            }`}
-          >
-            Cart ({cart?.itemCount ?? 0})
-          </button>
+
           <button
             type="button"
             onClick={() => void logout()}
-            className="h-10 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 transition-colors cursor-pointer"
+            className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d12] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition-all cursor-pointer"
           >
-            Log out
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 text-zinc-400"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" x2="9" y1="12" y2="12" />
+            </svg>
+            <span>Log out</span>
           </button>
         </div>
       </header>
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="flex-1 lg:overflow-y-auto px-4 py-6">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
+          {messages.length > 0 && (
+            <div className="shrink-0 px-4 sm:px-6 h-11 border-b border-zinc-800/50 bg-[#050507]/90 backdrop-blur flex items-center justify-between gap-3 z-10">
+              <div className="text-[11px] text-zinc-500 truncate">
+                {user.city} · {DIET_LABELS[user.diet]} ·{' '}
+                <span className="tabular-nums">₹{user.budget}</span>
+                {user.allergens.length > 0 && (
+                  <>
+                    {' '}
+                    · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void clearConversation()}
+                disabled={streaming}
+                className="h-7 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+              >
+                New chat
+              </button>
+            </div>
+          )}
+
+          <div className="flex-1 lg:overflow-y-auto px-4 sm:px-6 py-6">
             {messages.length === 0 ? (
-              <div className="max-w-[720px] mx-auto min-h-[340px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
-                <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-100">
+              <div className="relative max-w-[740px] mx-auto min-h-[360px] lg:min-h-full flex flex-col items-center justify-center text-center py-8">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[280px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[100px]"
+                />
+                <div className="relative inline-flex items-center gap-2 rounded-full border border-zinc-800/80 bg-[#0d0d12] px-3 py-1 text-[11px] text-zinc-400 mb-5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span>
+                    {user.city} · {DIET_LABELS[user.diet]} ·{' '}
+                    <span className="tabular-nums">₹{user.budget}</span>
+                    {user.allergens.length > 0 && (
+                      <>
+                        {' '}
+                        · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                      </>
+                    )}
+                    {contextCue && (
+                      <>
+                        {' '}
+                        · {contextCue.mealWindow.label}
+                        {contextCue.weather
+                          ? ` (${contextCue.weather.temperatureC}°C ${contextCue.weather.condition})`
+                          : ''}
+                      </>
+                    )}
+                  </span>
+                </div>
+                <h2 className="relative text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-50">
                   What would you like to eat?
                 </h2>
-                <p className="mt-3 text-xs text-zinc-500">
-                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
-                  <span className="tabular-nums">₹{user.budget}</span>
-                  {user.allergens.length > 0 && (
-                    <>
-                      {' '}
-                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
-                    </>
-                  )}
-                  {contextCue && (
-                    <>
-                      {' '}
-                      · {contextCue.mealWindow.label}
-                      {contextCue.weather
-                        ? ` (${contextCue.weather.temperatureC}°C ${contextCue.weather.condition})`
-                        : ''}
-                    </>
-                  )}
+                <p className="relative mt-2.5 text-sm text-zinc-500 max-w-md">
+                  Describe cravings, budget, or spice level — Genie checks safe menus over MCP before adding anything.
                 </p>
-                <div className="mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+                <div className="relative mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item.title}
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d11] hover:bg-[#111116] hover:border-zinc-700 p-4 transition-colors text-left cursor-pointer disabled:opacity-50"
+                      className="group h-full rounded-2xl border border-zinc-800/80 bg-[#0c0c11] hover:bg-[#111118] hover:border-emerald-500/35 p-4 transition-all text-left cursor-pointer disabled:opacity-50"
                     >
-                      <div className="text-sm font-medium text-zinc-100">{item.title}</div>
+                      <div className="text-sm font-medium text-zinc-100 group-hover:text-emerald-300 transition-colors">
+                        {item.title}
+                      </div>
                       <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
                     </button>
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="max-w-[720px] mx-auto space-y-6 pb-4">
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => void clearConversation()}
-                    disabled={streaming}
-                    className="h-8 px-2.5 rounded-lg text-xs text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900 transition-colors cursor-pointer"
-                  >
-                    New chat
-                  </button>
-                </div>
-
+              <div className="max-w-[760px] mx-auto space-y-7 pb-6">
                 {messages.map((m) =>
                   m.role === 'user' ? (
                     <div key={m.id} className="flex justify-end">
-                      <div className="max-w-[85%] rounded-3xl bg-zinc-800/90 px-4 py-2.5 text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap">
+                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-zinc-800/90 border border-zinc-700/40 px-4 py-2.5 text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap">
                         {m.content}
                       </div>
                     </div>
@@ -935,7 +1441,9 @@ export default function App() {
                       <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
                         G
                       </div>
-                      <div className="min-w-0 flex-1 space-y-2">
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        {m.traces.length > 0 && <ToolGroupToggle traces={m.traces} />}
+
                         {m.isError ? (
                           <div className="rounded-2xl border border-red-500/35 bg-red-950/25 px-4 py-3 text-sm leading-relaxed text-red-200">
                             <div className="text-xs font-semibold text-red-300 mb-1">
@@ -944,53 +1452,162 @@ export default function App() {
                             {m.content}
                           </div>
                         ) : (
-                          <div className="space-y-1">
-                            <div className="text-sm leading-7 text-zinc-200 whitespace-pre-wrap">
-                              {m.content || (streaming ? 'Thinking...' : '')}
-                            </div>
-                            {supportsVoiceOutput && m.content && (
-                              <button
-                                type="button"
-                                onClick={() => speakText(m.content)}
-                                className="text-[11px] text-zinc-500 hover:text-zinc-300 cursor-pointer"
-                              >
-                                Listen
-                              </button>
+                          <div className="space-y-3">
+                            {m.content ? (
+                              <MarkdownMessage content={m.content} />
+                            ) : (
+                              <div className="inline-flex items-center gap-2 text-sm text-zinc-400">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                <span>{streaming ? 'Checking safe restaurants...' : ''}</span>
+                              </div>
                             )}
-                          </div>
-                        )}
 
-                        {m.traces.length > 0 && (
-                          <div className="space-y-1.5 pt-1">
-                            {m.traces.map((t) => (
-                              <details
-                                key={t.id}
-                                className={`rounded-xl border px-3 py-2 font-mono text-[11px] ${
-                                  t.isError
-                                    ? 'border-red-500/40 bg-red-950/20 text-red-200'
-                                    : 'border-zinc-800 bg-[#0d0d11] text-zinc-400'
-                                }`}
-                              >
-                                <summary className="cursor-pointer flex items-center justify-between gap-2 text-zinc-200">
-                                  <span>
-                                    {t.tool}{' '}
-                                    <span className="text-zinc-500 tabular-nums">
-                                      ({t.durationMs}ms)
-                                    </span>
-                                  </span>
-                                  {t.isError && (
-                                    <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-red-500/20 text-red-300">
-                                      BLOCKED
-                                    </span>
-                                  )}
-                                </summary>
-                                <pre className="mt-2 whitespace-pre-wrap break-words text-zinc-400">
-                                  args: {JSON.stringify(t.args)}
-                                  {'\n'}
-                                  result: {t.resultPreview}
-                                </pre>
-                              </details>
-                            ))}
+                            {m.content && (
+                              <div className="relative flex flex-wrap items-center gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={streaming}
+                                  aria-expanded={openPickerMsgId === m.id}
+                                  onClick={() => void openDishPicker(m)}
+                                  className="h-8 px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/20 transition-all cursor-pointer"
+                                >
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  >
+                                    <circle cx="9" cy="21" r="1" />
+                                    <circle cx="20" cy="21" r="1" />
+                                    <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
+                                  </svg>
+                                  <span>Add to Cart</span>
+                                </button>
+
+                                {supportsVoiceOutput && (
+                                  <button
+                                    type="button"
+                                    onClick={() => speakText(m.content)}
+                                    className="h-8 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d12] hover:border-zinc-700 hover:text-zinc-200 text-[11px] font-medium text-zinc-500 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  >
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    >
+                                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                    </svg>
+                                    <span>Listen</span>
+                                  </button>
+                                )}
+
+                                {openPickerMsgId === m.id && (
+                                  <div
+                                    role="dialog"
+                                    aria-label="Select dishes to add to cart"
+                                    className="absolute left-0 top-10 z-30 w-full max-w-[360px] rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/60 p-3.5 space-y-3"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-semibold text-zinc-100">
+                                        Add discussed dishes
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setOpenPickerMsgId(null)}
+                                        aria-label="Close dish selector"
+                                        className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                                      >
+                                        ×
+                                      </button>
+                                    </div>
+
+                                    {pickerLoading ? (
+                                      <p className="text-xs text-zinc-400 py-3">
+                                        Loading safe menu options...
+                                      </p>
+                                    ) : pickerDishes.length === 0 ? (
+                                      <p className="text-xs text-zinc-500 py-2">
+                                        No safe dishes were inspected in this reply. Ask Genie to check a restaurant menu first.
+                                      </p>
+                                    ) : (
+                                      <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/60 pr-1">
+                                        {pickerDishes.map((d) => {
+                                          const checked = selectedDishIds.includes(d.dishId);
+                                          return (
+                                            <label
+                                              key={d.dishId}
+                                              className="py-2 flex items-start gap-2.5 cursor-pointer hover:bg-zinc-900/40 rounded-lg px-1.5 -mx-1.5"
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={() => toggleDishSelection(d.dishId)}
+                                                className="mt-1 accent-emerald-500 shrink-0"
+                                              />
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                  <span className="text-xs font-medium text-zinc-100 truncate">
+                                                    {d.dishName}
+                                                  </span>
+                                                  <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
+                                                    ₹{d.price}
+                                                  </span>
+                                                </div>
+                                                <div className="text-[11px] text-zinc-500 truncate">
+                                                  {d.restaurantName} · spice {d.spiceLevel}/5 · ~{d.etaMinutes}m
+                                                </div>
+                                              </div>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+
+                                    {pickerStatus === 'DIFFERENT_RESTAURANT' ? (
+                                      <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 p-2.5 text-[11px] text-amber-200 space-y-2">
+                                        <p>
+                                          Your cart already has items from {cart?.restaurantName}. Replace cart to switch restaurants?
+                                        </p>
+                                        <button
+                                          type="button"
+                                          onClick={() => void addSelectedDishesToCart(true)}
+                                          className="w-full h-8 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs cursor-pointer"
+                                        >
+                                          Replace cart & add selected
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      pickerStatus && (
+                                        <p className="text-[11px] text-emerald-300">{pickerStatus}</p>
+                                      )
+                                    )}
+
+                                    {pickerDishes.length > 0 && (
+                                      <button
+                                        type="button"
+                                        disabled={selectedDishIds.length === 0}
+                                        onClick={() => void addSelectedDishesToCart(false)}
+                                        className="w-full h-9 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed tabular-nums"
+                                      >
+                                        {selectedDishIds.length === 0
+                                          ? 'Select dishes to add'
+                                          : `Add ${selectedDishIds.length} selected to Cart`}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1002,20 +1619,20 @@ export default function App() {
             )}
           </div>
 
-          <div className="shrink-0 px-4 pt-2 pb-4 bg-[#050507]">
+          <div className="shrink-0 px-4 sm:px-6 pb-4 pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void sendMessage(input);
               }}
-              className="max-w-[720px] mx-auto flex items-center gap-2 rounded-3xl border border-zinc-800 bg-[#111116] pl-5 pr-2 py-1.5 focus-within:border-zinc-700 transition-colors"
+              className="max-w-[760px] mx-auto flex items-center gap-2 rounded-full border border-zinc-800/90 bg-[#0d0d12] pl-4 pr-1.5 py-1.5 focus-within:border-emerald-500/60 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all"
             >
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={streaming}
                 placeholder="Ask Genie what to order..."
-                className="min-w-0 flex-1 h-10 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
+                className="min-w-0 flex-1 h-9 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
               />
               {supportsVoiceInput && (
                 <button
@@ -1077,393 +1694,401 @@ export default function App() {
                 </button>
               )}
             </form>
-            <p className="max-w-[720px] mx-auto mt-2 text-center text-[11px] text-zinc-600">
+            <p className="max-w-[760px] mx-auto mt-2 text-center text-[11px] text-zinc-600">
               Guardrails enforced in code before every order.
             </p>
           </div>
         </main>
 
-        {showRail && (
-          <aside className="w-full lg:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/70 bg-[#09090d] lg:overflow-y-auto">
+        <aside
+          className={`${
+            mobileRailOpen ? 'flex' : 'hidden'
+          } lg:flex flex-col w-full lg:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/70 bg-[#09090d] min-h-0`}
+        >
+          <div className="shrink-0 h-11 px-3 border-b border-zinc-800/70 flex items-center gap-1 bg-[#0b0b10]">
+            <button
+              type="button"
+              onClick={() => setRailTab('orders')}
+              className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                railTab === 'orders'
+                  ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+              }`}
+            >
+              <span>Orders</span>
+              {railBadgeCount > 0 && (
+                <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums leading-none">
+                  {railBadgeCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileError('');
+                setRailTab('settings');
+              }}
+              className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                railTab === 'settings'
+                  ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+              }`}
+            >
+              <span>Settings</span>
+            </button>
+          </div>
+
+          <div className="flex-1 lg:overflow-y-auto">
             {sideError && (
               <div className="px-5 py-3 border-b border-red-500/30 bg-red-950/20 text-xs text-red-200">
                 {sideError}
               </div>
             )}
 
-            <section className="px-5 py-4 border-b border-zinc-800/70">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-zinc-400">
-                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
-                  <span className="tabular-nums">₹{user.budget}</span>
-                  {user.allergens.length > 0 && (
-                    <>
-                      {' '}
-                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
-                    </>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowProfile(true)}
-                  className="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer"
-                >
-                  Edit
-                </button>
-              </div>
-            </section>
-
-            <section className="px-5 py-5 border-b border-zinc-800/70">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
-                <span className="text-xs text-zinc-500 tabular-nums">
-                  {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
-                </span>
-              </div>
-
-              {!cart || cart.items.length === 0 ? (
-                <p className="text-xs text-zinc-500 leading-relaxed">
-                  Your cart is empty. Ask Genie to search restaurants and add safe dishes.
-                </p>
-              ) : (
-                <div>
-                  <div className="text-xs text-zinc-400 mb-2">
-                    {cart.restaurantName} · ETA ~{cart.etaMinutes} min
-                  </div>
-                  <div className="divide-y divide-zinc-800/60">
-                    {cart.items.map((item) => (
-                      <div
-                        key={item.dishId}
-                        className="py-2.5 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm text-zinc-100 truncate">{item.dishName}</div>
-                          <div className="text-xs text-zinc-500 tabular-nums">
-                            ₹{item.unitPrice} each
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}
-                            className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <span className="w-5 text-center text-xs tabular-nums">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}
-                            className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+            {railTab === 'orders' ? (
+              <Fragment>
+                <section className="px-5 py-5 border-b border-zinc-800/70">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
+                    <span className="text-xs text-zinc-500 tabular-nums">
+                      {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
 
-                  <div className="mt-3 space-y-1.5 border-t border-zinc-800/60 pt-3 text-xs">
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Subtotal</span>
-                      <span className="tabular-nums">₹{cart.subtotal}</span>
-                    </div>
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Delivery</span>
-                      <span className="tabular-nums">₹{cart.deliveryFee}</span>
-                    </div>
-                    <div className="flex justify-between text-sm font-semibold text-zinc-100 pt-1">
-                      <span>Total</span>
-                      <span className="tabular-nums text-emerald-400">₹{cart.total}</span>
-                    </div>
-                  </div>
-
-                  {cart.requiresHighBudgetConfirm && (
-                    <div className="mt-3 rounded-xl bg-amber-950/30 border border-amber-500/35 p-2.5 text-xs text-amber-200">
-                      Order exceeds ₹2,000. Explicit double confirmation is required.
-                    </div>
-                  )}
-
-                  {!preview ? (
-                    <button
-                      type="button"
-                      onClick={() => void requestPreview()}
-                      className="mt-4 w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-                    >
-                      Preview order
-                    </button>
+                  {!cart || cart.items.length === 0 ? (
+                    <p className="text-xs text-zinc-500 leading-relaxed">
+                      Your cart is empty. Use <span className="text-emerald-400">Add to Cart</span> below any Genie reply or ask Genie directly.
+                    </p>
                   ) : (
-                    <div className="mt-4 space-y-2">
-                      <div className="rounded-lg bg-[#050507] border border-zinc-800 px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
-                        confirmation_id: {preview.confirmationId}
+                    <div>
+                      <div className="text-xs text-zinc-400 mb-2">
+                        {cart.restaurantName} · ETA ~{cart.etaMinutes} min
                       </div>
-                      {preview.requiresHighBudgetConfirm && (
-                        <label className="flex items-start gap-2 text-xs text-zinc-300">
-                          <input
-                            type="checkbox"
-                            checked={highBudgetConfirmed}
-                            onChange={(e) => setHighBudgetConfirmed(e.target.checked)}
-                            className="mt-0.5 accent-emerald-500"
-                          />
-                          I confirm placing an order over ₹2,000
-                        </label>
+                      <div className="divide-y divide-zinc-800/60">
+                        {cart.items.map((item) => (
+                          <div
+                            key={item.dishId}
+                            className="py-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm text-zinc-100 truncate">{item.dishName}</div>
+                              <div className="text-xs text-zinc-500 tabular-nums">
+                                ₹{item.unitPrice} each
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}
+                                className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-5 text-center text-xs tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}
+                                className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 space-y-1.5 border-t border-zinc-800/60 pt-3 text-xs">
+                        <div className="flex justify-between text-zinc-400">
+                          <span>Subtotal</span>
+                          <span className="tabular-nums">₹{cart.subtotal}</span>
+                        </div>
+                        <div className="flex justify-between text-zinc-400">
+                          <span>Delivery</span>
+                          <span className="tabular-nums">₹{cart.deliveryFee}</span>
+                        </div>
+                        <div className="flex justify-between text-sm font-semibold text-zinc-100 pt-1">
+                          <span>Total</span>
+                          <span className="tabular-nums text-emerald-400">₹{cart.total}</span>
+                        </div>
+                      </div>
+
+                      {cart.requiresHighBudgetConfirm && (
+                        <div className="mt-3 rounded-xl bg-amber-950/30 border border-amber-500/35 p-2.5 text-xs text-amber-200">
+                          Order exceeds ₹2,000. Explicit double confirmation is required.
+                        </div>
                       )}
+
+                      {!preview ? (
+                        <button
+                          type="button"
+                          onClick={() => void requestPreview()}
+                          className="mt-4 w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                        >
+                          Preview order
+                        </button>
+                      ) : (
+                        <div className="mt-4 space-y-2">
+                          <div className="rounded-lg bg-[#050507] border border-zinc-800 px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
+                            confirmation_id: {preview.confirmationId}
+                          </div>
+                          {preview.requiresHighBudgetConfirm && (
+                            <label className="flex items-start gap-2 text-xs text-zinc-300">
+                              <input
+                                type="checkbox"
+                                checked={highBudgetConfirmed}
+                                onChange={(e) => setHighBudgetConfirmed(e.target.checked)}
+                                className="mt-0.5 accent-emerald-500"
+                              />
+                              I confirm placing an order over ₹2,000
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            disabled={preview.requiresHighBudgetConfirm && !highBudgetConfirmed}
+                            onClick={() => void confirmPlaceOrder()}
+                            className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            Confirm & place order (₹{preview.total})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="px-5 py-5 border-b border-zinc-800/70">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
+                    <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
+                  </div>
+
+                  {orders.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      No orders yet. Placed orders stream live status updates here.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-800/60">
+                      {orders.map((order) => {
+                        const idx = LIFECYCLE.indexOf(order.status);
+                        const cancelled = order.status === 'CANCELLED';
+                        const canCancel = !cancelled && idx >= 0 && idx < 3;
+                        return (
+                          <div key={order.id} className="py-3 first:pt-0">
+                            <div className="flex items-center justify-between text-sm gap-2">
+                              <span className="font-medium text-zinc-100 truncate">
+                                {order.restaurantName}
+                              </span>
+                              <span className="tabular-nums text-zinc-200 shrink-0">
+                                ₹{order.total}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                              {order.id} · {order.status}
+                            </div>
+                            <div className="mt-2 flex gap-1">
+                              {LIFECYCLE.map((step, i) => (
+                                <div
+                                  key={step}
+                                  title={step}
+                                  className={`h-1.5 flex-1 rounded-full ${
+                                    cancelled
+                                      ? 'bg-red-500/70'
+                                      : i <= idx
+                                        ? 'bg-emerald-500'
+                                        : 'bg-zinc-800'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            {canCancel && (
+                              <button
+                                type="button"
+                                onClick={() => void cancelOrderById(order.id)}
+                                className="mt-2 text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                              >
+                                Cancel order
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <section className="px-5 py-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-zinc-100">Group order</h3>
+                    {cart?.restaurantId && (
                       <button
                         type="button"
-                        disabled={preview.requiresHighBudgetConfirm && !highBudgetConfirmed}
-                        onClick={() => void confirmPlaceOrder()}
-                        className="w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        onClick={() => void startGroupOrder()}
+                        className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
                       >
-                        Confirm & place order (₹{preview.total})
+                        Start link
                       </button>
+                    )}
+                  </div>
+
+                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3">
+                    <input
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value)}
+                      placeholder="grp_invite_code"
+                      className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
+                    >
+                      Join
+                    </button>
+                  </form>
+
+                  {groupOrders.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Add a dish to start a shared group order link or join with an invite code.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-800/60">
+                      {groupOrders.map((g) => (
+                        <div key={g.id} className="py-2.5 first:pt-0 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="font-medium text-zinc-100 truncate">
+                              {g.restaurantName}
+                            </span>
+                            <span className="tabular-nums text-zinc-400 shrink-0">
+                              {g.status} · {g.itemCount} {g.itemCount === 1 ? 'item' : 'items'}
+                            </span>
+                          </div>
+                          {g.items.length > 0 && (
+                            <ul className="space-y-0.5 text-[11px] text-zinc-400">
+                              {g.items.map((item) => (
+                                <li
+                                  key={`${item.participantName}-${item.dishId}`}
+                                  className="truncate"
+                                >
+                                  {item.participantName}: {item.quantity}x {item.dishName}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+                            <span className="truncate">{g.inviteCode}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void copyInviteLink(g.inviteCode)}
+                                className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                              >
+                                {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
+                              </button>
+                              {g.status === 'OPEN' && g.hostUserId === user.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void closeGroupOrderByHost(g.inviteCode)}
+                                  className="text-red-400 hover:text-red-300 cursor-pointer"
+                                >
+                                  Close
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
+                </section>
+              </Fragment>
+            ) : (
+              <form onSubmit={saveProfile} className="px-5 py-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-zinc-100">Settings & Safety Rules</h3>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Enforced deterministically on every cart and order.
+                  </p>
                 </div>
-              )}
-            </section>
 
-            <section className="px-5 py-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
-                <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
-              </div>
-
-              {orders.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  No orders yet. Placed orders stream live status updates here.
-                </p>
-              ) : (
-                <div className="divide-y divide-zinc-800/60">
-                  {orders.map((order) => {
-                    const idx = LIFECYCLE.indexOf(order.status);
-                    const cancelled = order.status === 'CANCELLED';
-                    const canCancel = !cancelled && idx >= 0 && idx < 3;
-                    return (
-                      <div key={order.id} className="py-3 first:pt-0">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="font-medium text-zinc-100 truncate">
-                            {order.restaurantName}
-                          </span>
-                          <span className="tabular-nums text-zinc-200">₹{order.total}</span>
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
-                          {order.id} · {order.status}
-                        </div>
-                        <div className="mt-2 flex gap-1">
-                          {LIFECYCLE.map((step, i) => (
-                            <div
-                              key={step}
-                              title={step}
-                              className={`h-1.5 flex-1 rounded-full ${
-                                cancelled
-                                  ? 'bg-red-500/70'
-                                  : i <= idx
-                                    ? 'bg-emerald-500'
-                                    : 'bg-zinc-800'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                        {canCancel && (
-                          <button
-                            type="button"
-                            onClick={() => void cancelOrderById(order.id)}
-                            className="mt-2 text-xs text-red-400 hover:text-red-300 cursor-pointer"
-                          >
-                            Cancel order
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-            <section className="px-5 py-5 border-t border-zinc-800/70">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-zinc-100">Group order</h3>
-                {cart?.restaurantId && (
-                  <button
-                    type="button"
-                    onClick={() => void startGroupOrder()}
-                    className="text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                  >
-                    Start link
-                  </button>
+                {profileError && (
+                  <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                    {profileError}
+                  </div>
                 )}
-              </div>
+                {profileSaved && (
+                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
+                    Settings saved.
+                  </div>
+                )}
 
-              <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3">
-                <input
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value)}
-                  placeholder="grp_invite_code"
-                  className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
-                />
+                <div className="rounded-xl border border-zinc-800/70 bg-[#0d0d12] px-3 py-2.5 text-xs">
+                  <div className="text-zinc-500">Signed in as</div>
+                  <div className="mt-0.5 font-mono text-zinc-200 truncate">{user.email}</div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">City</label>
+                  <select
+                    value={profileCity}
+                    onChange={(e) => setProfileCity(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Diet</label>
+                  <select
+                    value={profileDiet}
+                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  >
+                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DIET_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
+                  <input
+                    value={profileAllergens}
+                    onChange={(e) => setProfileAllergens(e.target.value)}
+                    placeholder="peanut, egg, dairy"
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={profileBudget}
+                    onChange={(e) => setProfileBudget(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+
                 <button
                   type="submit"
-                  className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
+                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
                 >
-                  Join
+                  Save settings
                 </button>
               </form>
-
-              {groupOrders.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  Add a dish to start a shared group order link or join with an invite code.
-                </p>
-              ) : (
-                <div className="divide-y divide-zinc-800/60">
-                  {groupOrders.map((g) => (
-                    <div key={g.id} className="py-2.5 first:pt-0 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-medium text-zinc-100 truncate">
-                          {g.restaurantName}
-                        </span>
-                        <span className="tabular-nums text-zinc-400 shrink-0">
-                          {g.status} · {g.itemCount} {g.itemCount === 1 ? 'item' : 'items'}
-                        </span>
-                      </div>
-                      {g.items.length > 0 && (
-                        <ul className="space-y-0.5 text-[11px] text-zinc-400">
-                          {g.items.map((item) => (
-                            <li key={`${item.participantName}-${item.dishId}`} className="truncate">
-                              {item.participantName}: {item.quantity}x {item.dishName}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
-                        <span className="truncate">{g.inviteCode}</span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void copyInviteLink(g.inviteCode)}
-                            className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                          >
-                            {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
-                          </button>
-                          {g.status === 'OPEN' && g.hostUserId === user.id && (
-                            <button
-                              type="button"
-                              onClick={() => void closeGroupOrderByHost(g.inviteCode)}
-                              className="text-red-400 hover:text-red-300 cursor-pointer"
-                            >
-                              Close
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </aside>
-        )}
-      </div>
-
-      {showProfile && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowProfile(false)}
-        >
-          <form
-            onSubmit={saveProfile}
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="profile-modal-title"
-            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 id="profile-modal-title" className="text-base font-semibold text-zinc-100">
-                Profile & Safety Rules
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileError('');
-                  setShowProfile(false);
-                }}
-                aria-label="Close profile dialog"
-                className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 cursor-pointer"
-              >
-                ×
-              </button>
-            </div>
-            {profileError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-                {profileError}
-              </div>
             )}
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">City</label>
-              <select
-                value={profileCity}
-                onChange={(e) => setProfileCity(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Diet</label>
-              <select
-                value={profileDiet}
-                onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                  <option key={d} value={d}>
-                    {DIET_LABELS[d]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
-              <input
-                value={profileAllergens}
-                onChange={(e) => setProfileAllergens(e.target.value)}
-                placeholder="peanut, egg, dairy"
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Default budget (₹)</label>
-              <input
-                type="number"
-                min="1"
-                value={profileBudget}
-                onChange={(e) => setProfileBudget(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer"
-              >
-                Save changes
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowProfile(false)}
-                className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 text-sm font-medium transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
