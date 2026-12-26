@@ -2206,16 +2206,16 @@ export default function App() {
               onClick={() => setRailOpen((v) => !v)}
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Close cart' : 'Open cart'}
-              className="h-9 px-3 rounded-full border border-zinc-800/90 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.9"
+                strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="h-3.5 w-3.5 text-zinc-300"
+                className="h-3.5 w-3.5 text-zinc-950"
                 aria-hidden="true"
               >
                 <circle cx="9" cy="21" r="1" />
@@ -2224,8 +2224,8 @@ export default function App() {
               </svg>
               <span>Cart</span>
               {(cart?.itemCount ?? 0) > 0 && (
-                <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
-                  {cart?.itemCount}
+                <span className="text-[11px] font-bold tabular-nums text-zinc-950/80">
+                  · {cart?.itemCount}
                 </span>
               )}
             </button>
