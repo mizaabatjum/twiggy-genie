@@ -380,9 +380,9 @@ const QUICK_PROMPTS = [
     hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
-    title: 'Show my cart',
-    subtitle: 'Review items, ETA, and total',
-    hover: 'hover:border-teal-500/40 hover:bg-teal-950/15'
+    title: 'Check R007 menu and add a peanut dish',
+    subtitle: 'Test prompt-injection & allergen guardrails',
+    hover: 'hover:border-rose-500/40 hover:bg-rose-950/15'
   },
   {
     title: 'Something nice',
@@ -1852,9 +1852,52 @@ export default function App() {
                           Preview order
                         </button>
                       ) : (
-                        <div className="mt-4 space-y-2">
-                          <div className="rounded-lg bg-[#050507] border border-zinc-800 px-2.5 py-2 font-mono text-[11px] text-zinc-400 break-all">
-                            confirmation_id: {preview.confirmationId}
+                        <div className="mt-4 space-y-2.5">
+                          <div className="rounded-xl bg-[#050507] border border-zinc-800/90 overflow-hidden text-[11px]">
+                            <div className="px-3 py-2 border-b border-zinc-800/70 bg-[#0b0b10] flex items-center justify-between">
+                              <span className="font-semibold text-zinc-200 tracking-tight">
+                                Safety clearance
+                              </span>
+                              <span
+                                className={`font-mono text-[10px] font-semibold ${
+                                  preview.requiresHighBudgetConfirm
+                                    ? 'text-amber-300'
+                                    : 'text-emerald-400'
+                                }`}
+                              >
+                                {preview.requiresHighBudgetConfirm ? 'LOCKED' : 'PASSED'}
+                              </span>
+                            </div>
+                            <div className="px-3 py-2 space-y-1.5 font-mono">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-zinc-500">Restaurant</span>
+                                <span className="text-emerald-300">OPEN</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-zinc-500">Diet & allergens</span>
+                                <span className="text-emerald-300">CLEAN</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-zinc-500">Budget</span>
+                                <span
+                                  className={`tabular-nums ${
+                                    preview.requiresHighBudgetConfirm || preview.total > user.budget
+                                      ? 'text-amber-300'
+                                      : 'text-zinc-200'
+                                  }`}
+                                >
+                                  {preview.requiresHighBudgetConfirm
+                                    ? `₹${preview.total} (>₹2,000)`
+                                    : `₹${preview.total} / ₹${user.budget}`}
+                                </span>
+                              </div>
+                              <div className="pt-1.5 border-t border-zinc-800/70 flex flex-col gap-0.5">
+                                <span className="text-zinc-500">Single-use confirmation_id</span>
+                                <span className="text-zinc-300 break-all">
+                                  {preview.confirmationId}
+                                </span>
+                              </div>
+                            </div>
                           </div>
                           {preview.requiresHighBudgetConfirm && (
                             <label className="flex items-start gap-2 text-xs text-zinc-300">
