@@ -73,6 +73,15 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 * **Prompt-injection defense:** `sanitizeUntrustedDescription()` strips override clauses across all 8 adversarial restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`), marks `injectionRedacted: true`, and `commerce.ts` enforces every hard guardrail regardless of model output.
 * **Eval failure & fix:** Intent `#1` (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) failed during the live `2026-12-22` run (`7` tool calls, `22.7s`) with zero diet/allergen violations. Added an explicit budget-math rule to `buildSystemPrompt()` in `src/agent/loop.ts` so Genie accounts for the `₹40` delivery fee when targeting a max total budget (`subtotal <= budget - 40`), and updated `evals/run.ts` to log exact failure flags and persist partial results on rate-limit exits.
 
+## Feature Status
+* **Implemented & verified (`34/34` automated tests):** Auth & isolated eval tokens (`POST /api/eval/token`), Commerce API & SSE order tracker, stateless Streamable HTTP `/mcp` with all 8 Zod-typed tools, deterministic guardrails (diet, allergens incl. `egg`, `9` closed restaurants, `8` prompt-injection redactions, single-use `confirmation_id`, `>₹2,000` confirmation), Genie streaming chat agent (`gemini-3.8-flash`), React UI, voice input/output (`en-IN`), Hinglish support, shared-link group orders, and meal-window/weather context cues.
+* **PostgreSQL & Cloud Run (`ISSUE-009`):** Migrated from `node:sqlite` to PostgreSQL (`pg.Pool` + `SELECT ... FOR UPDATE` + `pg_advisory_xact_lock` for Neon, dynamic in-process `PGlite` for offline dev/tests), added 3-stage `Dockerfile`, `.github/workflows/ci.yml`, `TRUST_PROXY` rightmost-IP rate limiting, `Referrer-Policy`, `HSTS`, and token redaction.
+* **Known limits / next:** Live Neon multi-instance concurrency and Cloud Run cold-start wake require smoke testing after deployment; in-memory rate limiter is per instance; `EventSource` SSE stream accepts query-string tokens as a browser fallback.
+
+## AI Usage Log
+* **Runtime LLM (inside app & evals):** `gemini-3.8-flash` via Google AI Studio / GCP OpenAI-compatible completions endpoint (`$0.092` USD total across the `25`-intent live M6 eval). All safety rules (diet, allergens, closed restaurants, `confirmation_id`, `>₹2,000` gate, prompt-injection stripping) are enforced deterministically in TypeScript/SQL, never delegated solely to the LLM.
+* **Development assistance:** Built iteratively with AI coding assistance for scaffolding, refactoring, test generation, PostgreSQL migration, and documentation audits; all code, schemas, guardrails, tests, and commits were verified against live command output and reviewed before landing on `main`.
+
 ## Deployment Checklist (Google Cloud Run + Neon)
 * Create a Neon PostgreSQL project near your Cloud Run region and copy its pooled (`-pooler`) `DATABASE_URL`.
 * Store `DATABASE_URL` and `GEMINI_API_KEY` in Google Cloud Secret Manager (never bake them into the Docker image).

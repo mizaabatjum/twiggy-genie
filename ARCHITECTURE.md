@@ -35,3 +35,23 @@ flowchart LR
 2. `preview_order` re-validates every cart item and stores a single-use `confirmation_id` with SHA-256 `cart_hash`, `total`, `requires_high_budget_confirm`, and 5-minute TTL.
 3. `place_order` executes inside a transaction with `SELECT ... FROM order_previews WHERE confirmation_id = $1 AND user_id = $2 FOR UPDATE`, verifying existence/ownership (`403`), unused (`409`), unexpired (`409`), matching `cart_hash` (`409`), open/diet/allergen invariants, and `confirmHighBudget: true` when `total > ₹2,000` (`428`).
 4. Every table (`auth_tokens`, `cart_items`, `order_previews`, `orders`, `chat_history`) is strictly scoped to the authenticated `user_id`.
+
+## Data Model (PostgreSQL — `10` Tables)
+* `users` (`id` PK, unique `email`, `password_hash`, `city`, `lat`, `lng`, `diet` CHECK, `allergens_json`, `budget`, `is_eval`, `created_at`) — stores regular and ephemeral eval users.
+* `auth_tokens` (`token` PK, `user_id` FK -> `users` ON DELETE CASCADE, `created_at`) — opaque 32-byte hex Bearer tokens.
+* `restaurants` (`id` PK `R001`–`R120`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band`) — indexed on `city`.
+* `dishes` (`id` PK `D0001`–`D3000`, `restaurant_id` FK -> `restaurants` ON DELETE CASCADE, `veg_type` CHECK, `jain_friendly`, `spice_level`, `allergens_json`, `price`, `prep_minutes`, `rating`) — indexed on `restaurant_id`.
+* `cart_items` (composite PK `user_id`, `dish_id`, `quantity > 0`, `updated_at`) — single-restaurant rule enforced in `addToCart()`.
+* `order_previews` (`confirmation_id` PK, `user_id` FK, `cart_hash`, `total`, `requires_high_budget_confirm`, `expires_at`, `used_at`, `created_at`) — locked with `SELECT ... FOR UPDATE` in `placeOrder()`.
+* `orders` (`id` PK, `user_id` FK, `restaurant_id` FK, `items_json`, `subtotal`, `delivery_fee`, `total`, `status`, `eta_minutes`, `delivery_address`, `created_at`, `updated_at`) — indexed on `user_id`.
+* `chat_history` (`id` PK, `user_id` FK, `role` CHECK `user`/`assistant`, `content`, `traces_json`, `created_at`) — indexed on `(user_id, created_at)`.
+* `group_orders` (`id` PK, unique `invite_code`, `host_user_id` FK, `restaurant_id` FK, `status` CHECK `OPEN`/`CLOSED`, timestamps) — indexed on `invite_code`.
+* `group_order_items` (composite PK `group_order_id`, `participant_user_id`, `dish_id`, `quantity > 0`, `unit_price`, `updated_at`) — per-participant diet/allergen checks enforced on insert.
+* Numeric precision: coordinates, ratings, and money columns use `DOUBLE PRECISION` (avoiding 32-bit `REAL` truncation); counts cast `COUNT(*)::int` so results stay JavaScript numbers.
+
+## Key Engineering Trade-Offs
+* **PostgreSQL (Neon + PGlite) over SQLite:** Eliminates Cloud Run ephemeral-disk wipes and enables multi-instance horizontal scaling with real `FOR UPDATE` row locks and `pg_advisory_xact_lock` (PgBouncer-safe). PGlite is dynamically imported (`devDependencies`) so offline dev/tests run real Postgres SQL while production containers (`npm ci --omit=dev`) stay slim. Trade-off: PGlite is single-connection, so true concurrent lock contention must be smoke-tested against live Neon.
+* **Stateless `/mcp` over stateful sessions:** Each authenticated request constructs a fresh user-scoped `McpServer` + `StreamableHTTPServerTransport`, preventing cross-user leaks and removing sticky-session requirements on Cloud Run. Trade-off: minor per-request instantiation overhead.
+* **Code-enforced guardrails over prompt-only rules:** All diet, allergen (`egg` dual check), closed-restaurant, single-use `confirmation_id`, `>₹2,000`, and prompt-injection checks run deterministically in TypeScript and SQL. Trade-off: slightly more server logic, zero LLM safety drift.
+* **In-memory per-IP rate limiting:** Simple fixed-window limiter with `TRUST_PROXY`-gated rightmost `X-Forwarded-For` parsing avoids adding Redis on day one. Trade-off: limits apply per container instance when horizontally scaled.
+* **SSE query-string token fallback:** Browser `EventSource` cannot send `Authorization` headers, so `/api/orders/:id/stream` accepts `?token=...` alongside Bearer headers (`Referrer-Policy: no-referrer` reduces leakage). Next upgrade: short-lived single-use stream tickets.
