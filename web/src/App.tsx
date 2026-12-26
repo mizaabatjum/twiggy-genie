@@ -500,7 +500,6 @@ export default function App() {
   const [railOpen, setRailOpen] = useState<boolean>(false);
   const [preferencesModalOpen, setPreferencesModalOpen] = useState<boolean>(false);
 
-  const [profileName, setProfileName] = useState('');
   const [profileAddress, setProfileAddress] = useState('');
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
@@ -548,7 +547,6 @@ export default function App() {
       : { 'Content-Type': 'application/json' };
 
   const syncProfileForm = (u: User) => {
-    setProfileName(u.name);
     setProfileAddress(u.address);
     setProfileCity(u.city);
     setProfileDiet(u.diet);
@@ -1223,7 +1221,6 @@ export default function App() {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify({
-          name: profileName.trim(),
           address: profileAddress.trim(),
           city: profileCity,
           diet: profileDiet,
@@ -1656,7 +1653,7 @@ export default function App() {
                   <circle cx="12" cy="12" r="3" />
                   <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
                 </svg>
-                <span>Profile</span>
+                <span>Preferences</span>
               </button>
 
               <button
@@ -2334,22 +2331,22 @@ export default function App() {
           <form
             role="dialog"
             aria-modal="true"
-            aria-label="Profile"
+            aria-label="Preferences"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-zinc-50">Profile</h3>
+                <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Account details, delivery info, and ordering safety preferences.
+                  Delivery info and safety rules enforced in code on every order.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(false)}
-                aria-label="Close profile"
+                aria-label="Close preferences"
                 className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
                 ×
@@ -2363,29 +2360,9 @@ export default function App() {
             )}
             {profileSaved && (
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
-                Profile saved.
+                Preferences saved.
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">Display name</label>
-                <input
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                  required
-                  placeholder="Your name"
-                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs text-zinc-400">Email</label>
-                <div className="w-full h-10 rounded-xl bg-[#07070b] px-3 flex items-center text-xs font-mono text-zinc-400 truncate">
-                  {user.email}
-                </div>
-              </div>
-            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -2480,7 +2457,7 @@ export default function App() {
                 type="submit"
                 className="flex-1 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
               >
-                Save profile
+                Save preferences
               </button>
               <button
                 type="button"
