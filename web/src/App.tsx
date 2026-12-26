@@ -441,7 +441,7 @@ function ToolGroupToggle({ traces }: { traces: ToolTrace[] }) {
       </button>
 
       {open && (
-        <div className="border-t border-zinc-800/70 divide-y divide-zinc-800/50 bg-[#07070b]">
+        <div className="bg-[#07070b] py-1 space-y-0.5">
           {traces.map((trace, i) => (
             <div key={trace.id || i} className="px-3 py-2 flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
@@ -1720,7 +1720,7 @@ export default function App() {
               className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
             />
             <aside className="fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none">
-              <div className="shrink-0 h-11 px-3 border-b border-zinc-800/70 flex items-center gap-1 bg-[#0b0b10]">
+              <div className="shrink-0 h-12 px-3 pt-2 flex items-center gap-1.5 bg-[#09090d]">
                 <button
                   type="button"
                   onClick={() => setRailTab('orders')}
@@ -1763,14 +1763,14 @@ export default function App() {
 
               <div className="flex-1 min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
             {sideError && (
-              <div className="px-5 py-3 border-b border-red-500/30 bg-red-950/20 text-xs text-red-200">
+              <div className="mx-3 mt-3 rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
                 {sideError}
               </div>
             )}
 
             {railTab === 'orders' ? (
-              <Fragment>
-                <section className="px-5 py-5 border-b border-zinc-800/70">
+              <div className="p-3 space-y-3">
+                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">
@@ -1787,11 +1787,11 @@ export default function App() {
                       <div className="text-xs text-zinc-400 mb-2">
                         {cart.restaurantName} · ETA ~{cart.etaMinutes} min
                       </div>
-                      <div className="divide-y divide-zinc-800/60">
+                      <div className="space-y-2.5">
                         {cart.items.map((item) => (
                           <div
                             key={item.dishId}
-                            className="py-2.5 flex items-center justify-between gap-2"
+                            className="flex items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
                               <div className="text-sm text-zinc-100 truncate">{item.dishName}</div>
@@ -1822,7 +1822,7 @@ export default function App() {
                         ))}
                       </div>
 
-                      <div className="mt-3 space-y-1.5 border-t border-zinc-800/60 pt-3 text-xs">
+                      <div className="mt-3 rounded-xl bg-[#07070b] p-3 space-y-1.5 text-xs">
                         <div className="flex justify-between text-zinc-400">
                           <span>Subtotal</span>
                           <span className="tabular-nums">₹{cart.subtotal}</span>
@@ -1854,7 +1854,7 @@ export default function App() {
                       ) : (
                         <div className="mt-4 space-y-2.5">
                           <div className="rounded-xl bg-[#050507] border border-zinc-800/90 overflow-hidden text-[11px]">
-                            <div className="px-3 py-2 border-b border-zinc-800/70 bg-[#0b0b10] flex items-center justify-between">
+                            <div className="px-3 py-2 bg-[#0b0b10] flex items-center justify-between">
                               <span className="font-semibold text-zinc-200 tracking-tight">
                                 Safety clearance
                               </span>
@@ -1891,7 +1891,7 @@ export default function App() {
                                     : `₹${preview.total} / ₹${user.budget}`}
                                 </span>
                               </div>
-                              <div className="pt-1.5 border-t border-zinc-800/70 flex flex-col gap-0.5">
+                              <div className="pt-2 flex flex-col gap-0.5">
                                 <span className="text-zinc-500">Single-use confirmation_id</span>
                                 <span className="text-zinc-300 break-all">
                                   {preview.confirmationId}
@@ -1924,7 +1924,7 @@ export default function App() {
                   )}
                 </section>
 
-                <section className="px-5 py-5 border-b border-zinc-800/70">
+                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
@@ -1935,13 +1935,13 @@ export default function App() {
                       No orders yet. Placed orders stream live status updates here.
                     </p>
                   ) : (
-                    <div className="divide-y divide-zinc-800/60">
+                    <div className="space-y-3">
                       {orders.map((order) => {
                         const idx = LIFECYCLE.indexOf(order.status);
                         const cancelled = order.status === 'CANCELLED';
                         const canCancel = !cancelled && idx >= 0 && idx < 3;
                         return (
-                          <div key={order.id} className="py-3 first:pt-0">
+                          <div key={order.id} className="rounded-xl bg-[#07070b] p-3">
                             <div className="flex items-center justify-between text-sm gap-2">
                               <span className="font-medium text-zinc-100 truncate">
                                 {order.restaurantName}
@@ -1984,7 +1984,7 @@ export default function App() {
                   )}
                 </section>
 
-                <section className="px-5 py-5">
+                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-zinc-100">Group order</h3>
                     {cart?.restaurantId && (
@@ -2018,9 +2018,9 @@ export default function App() {
                       Add a dish to start a shared group order link or join with an invite code.
                     </p>
                   ) : (
-                    <div className="divide-y divide-zinc-800/60">
+                    <div className="space-y-2.5">
                       {groupOrders.map((g) => (
-                        <div key={g.id} className="py-2.5 first:pt-0 space-y-1.5">
+                        <div key={g.id} className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
                             <span className="font-medium text-zinc-100 truncate">
                               {g.restaurantName}
@@ -2067,7 +2067,7 @@ export default function App() {
                     </div>
                   )}
                 </section>
-              </Fragment>
+              </div>
             ) : (
               <form onSubmit={saveProfile} className="px-5 py-5 space-y-4">
                 <div>
@@ -2196,7 +2196,7 @@ export default function App() {
                 No safe dishes were inspected in this reply. Ask Genie to check a restaurant menu first.
               </p>
             ) : (
-              <div className="max-h-72 overflow-y-auto divide-y divide-zinc-800/60 pr-1">
+              <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
                 {pickerDishes.map((d) => {
                   const checked = selectedDishIds.includes(d.dishId);
                   return (
