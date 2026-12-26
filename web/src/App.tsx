@@ -1989,27 +1989,17 @@ export default function App() {
               </div>
             )}
 
-              <div className="flex-1 flex flex-col gap-3 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <section
-                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
-                    !cart || cart.items.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-3 shrink-0">
+              <div className="flex flex-col gap-2.5 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
+                  <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">
                       {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
                     </span>
                   </div>
 
-                  {!cart || cart.items.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center text-center px-2">
-                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
-                        Your cart is empty. Use <span className="text-emerald-400">Add to Cart</span> below any Genie reply or ask Genie directly.
-                      </p>
-                    </div>
-                  ) : (
-                    <div>
+                  {cart && cart.items.length > 0 && (
+                    <div className="mt-3">
                       <div className="text-xs text-zinc-400 mb-2">
                         {cart.restaurantName} · ETA ~{cart.etaMinutes} min
                       </div>
@@ -2181,24 +2171,14 @@ export default function App() {
                   )}
                 </section>
 
-                <section
-                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
-                    orders.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-3 shrink-0">
+                <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
+                  <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
                   </div>
 
-                  {orders.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center text-center px-2">
-                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
-                        No orders yet. Placed orders stream live status updates here.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
+                  {orders.length > 0 && (
+                    <div className="mt-3 space-y-3">
                       {orders.map((order) => {
                         const idx = LIFECYCLE.indexOf(order.status);
                         const cancelled = order.status === 'CANCELLED';
@@ -2247,12 +2227,8 @@ export default function App() {
                   )}
                 </section>
 
-                <section
-                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
-                    groupOrders.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-3 shrink-0">
+                <section className="shrink-0 rounded-2xl border border-zinc-800/75 bg-[#0d0d13] px-4 py-3.5">
+                  <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-zinc-100">Group Order</h3>
                     {cart?.restaurantId ? (
                       <button
@@ -2269,14 +2245,8 @@ export default function App() {
                     )}
                   </div>
 
-                  {groupOrders.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center text-center px-2">
-                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
-                        Add a dish to start a shared group order link or join with an invite code.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
+                  {groupOrders.length > 0 && (
+                    <div className="mt-3 space-y-2.5">
                       {groupOrders.map((g) => (
                         <div key={g.id} className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
