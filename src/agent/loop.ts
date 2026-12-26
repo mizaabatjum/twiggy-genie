@@ -946,8 +946,8 @@ export async function runGenieAgent(params: {
 
     const lowerReply = finalReply.toLowerCase();
     const allSuggested = Array.from(suggestedMap.values());
-    const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d{2,5})\b/i);
-    const explicitBudget = budgetMatch ? Number(budgetMatch[1]) : null;
+    const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d[\d,]{1,6})\b/i);
+    const explicitBudget = budgetMatch ? Number(budgetMatch[1].replace(/,/g, '')) : null;
     const budgetFiltered =
       explicitBudget !== null && explicitBudget >= 100
         ? allSuggested.filter((d) => d.price + 40 <= explicitBudget)
