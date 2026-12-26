@@ -3593,7 +3593,7 @@ export default function App() {
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Diet & Budget
+                Preferences
               </button>
             </div>
 
