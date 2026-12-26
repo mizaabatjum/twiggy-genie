@@ -1982,16 +1982,20 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col pb-[env(safe-area-inset-bottom)]">
             {sideError && (
-              <div className="mx-3 mt-3 rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
+              <div className="mx-3 mt-3 shrink-0 rounded-xl border border-red-500/30 bg-red-950/25 px-3.5 py-2.5 text-xs text-red-200">
                 {sideError}
               </div>
             )}
 
-              <div className="p-3 space-y-3">
-                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
-                  <div className="flex items-center justify-between mb-3">
+              <div className="flex-1 flex flex-col gap-3 p-3">
+                <section
+                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
+                    !cart || cart.items.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3 shrink-0">
                     <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">
                       {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
@@ -1999,9 +2003,11 @@ export default function App() {
                   </div>
 
                   {!cart || cart.items.length === 0 ? (
-                    <p className="text-xs text-zinc-500 leading-relaxed">
-                      Your cart is empty. Use <span className="text-emerald-400">Add to Cart</span> below any Genie reply or ask Genie directly.
-                    </p>
+                    <div className="flex-1 flex items-center justify-center text-center px-2">
+                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
+                        Your cart is empty. Use <span className="text-emerald-400">Add to Cart</span> below any Genie reply or ask Genie directly.
+                      </p>
+                    </div>
                   ) : (
                     <div>
                       <div className="text-xs text-zinc-400 mb-2">
@@ -2175,16 +2181,22 @@ export default function App() {
                   )}
                 </section>
 
-                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
-                  <div className="flex items-center justify-between mb-3">
+                <section
+                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
+                    orders.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3 shrink-0">
                     <h3 className="text-sm font-semibold text-zinc-100">Orders</h3>
                     <span className="text-xs text-zinc-500 tabular-nums">{orders.length}</span>
                   </div>
 
                   {orders.length === 0 ? (
-                    <p className="text-xs text-zinc-500">
-                      No orders yet. Placed orders stream live status updates here.
-                    </p>
+                    <div className="flex-1 flex items-center justify-center text-center px-2">
+                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
+                        No orders yet. Placed orders stream live status updates here.
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-3">
                       {orders.map((order) => {
@@ -2235,8 +2247,12 @@ export default function App() {
                   )}
                 </section>
 
-                <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
-                  <div className="flex items-center justify-between mb-3">
+                <section
+                  className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
+                    groupOrders.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3 shrink-0">
                     <h3 className="text-sm font-semibold text-zinc-100">Group Order</h3>
                     {cart?.restaurantId && (
                       <button
@@ -2249,7 +2265,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3">
+                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3 shrink-0">
                     <input
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value)}
@@ -2265,9 +2281,11 @@ export default function App() {
                   </form>
 
                   {groupOrders.length === 0 ? (
-                    <p className="text-xs text-zinc-500">
-                      Add a dish to start a shared group order link or join with an invite code.
-                    </p>
+                    <div className="flex-1 flex items-center justify-center text-center px-2">
+                      <p className="text-xs text-zinc-500 leading-relaxed max-w-[240px]">
+                        Add a dish to start a shared group order link or join with an invite code.
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-2.5">
                       {groupOrders.map((g) => (
