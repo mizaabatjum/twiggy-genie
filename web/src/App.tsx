@@ -2827,7 +2827,7 @@ export default function App() {
 
           <div className="relative shrink-0 px-4 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
             {messages.length > 0 && !isNearBottom && (
-              <div className="flex justify-center -mt-10 mb-2 pointer-events-none">
+              <div className="flex justify-center mb-2 pointer-events-none">
                 <button
                   type="button"
                   onClick={jumpToLatest}
@@ -3612,18 +3612,32 @@ export default function App() {
                   <label htmlFor="pref-city" className="block text-xs font-medium text-zinc-400">
                     City
                   </label>
-                  <select
-                    id="pref-city"
-                    value={profileCity}
-                    onChange={(e) => setProfileCity(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      id="pref-city"
+                      value={profileCity}
+                      onChange={(e) => setProfileCity(e.target.value)}
+                      className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-8 py-0 text-left text-xs leading-9 text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                    >
+                      {CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -3645,18 +3659,32 @@ export default function App() {
                   <label htmlFor="pref-diet" className="block text-xs font-medium text-zinc-400">
                     Diet
                   </label>
-                  <select
-                    id="pref-diet"
-                    value={profileDiet}
-                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
-                  >
-                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                      <option key={d} value={d}>
-                        {DIET_LABELS[d]}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      id="pref-diet"
+                      value={profileDiet}
+                      onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                      className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-8 py-0 text-left text-xs leading-9 text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                    >
+                      {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                        <option key={d} value={d}>
+                          {DIET_LABELS[d]}
+                        </option>
+                      ))}
+                    </select>
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
