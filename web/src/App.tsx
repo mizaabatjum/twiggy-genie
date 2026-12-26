@@ -1173,15 +1173,12 @@ export default function App() {
           onSubmit={submitAuth}
           className="relative w-full max-w-md bg-[#0c0c11]/95 backdrop-blur border border-zinc-800/80 rounded-2xl p-8 shadow-2xl"
         >
-          <div className="flex items-center gap-2.5 mb-2">
-            <span className="h-8 w-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-xs font-extrabold text-emerald-400 select-none">
-              G
+          <h1 className="text-2xl font-extrabold tracking-tighter mb-2">
+            <span className="text-zinc-100">twiggy</span>
+            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+              genie
             </span>
-            <h1 className="text-2xl font-extrabold tracking-tighter">
-              <span className="text-zinc-100">twiggy</span>
-              <span className="text-emerald-400 ml-1">genie</span>
-            </h1>
-          </div>
+          </h1>
           <p className="text-sm text-zinc-400 mb-6">
             Order food safely over MCP with code-enforced guardrails.
           </p>
@@ -1319,17 +1316,12 @@ export default function App() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent"
         />
-        <div className="flex items-center gap-2.5">
-          <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-400/40 shadow-sm shadow-emerald-500/20 flex items-center justify-center text-[11px] font-extrabold text-emerald-300 select-none">
-            G
+        <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
+          <span className="text-zinc-100">twiggy</span>
+          <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+            genie
           </span>
-          <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
-            <span className="text-zinc-100">twiggy</span>
-            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
-              genie
-            </span>
-          </span>
-        </div>
+        </span>
 
         <button
           type="button"
@@ -1356,62 +1348,46 @@ export default function App() {
 
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
-          <div className="shrink-0 px-3 sm:px-5 h-11 border-b border-zinc-800/50 bg-[#050507]/90 backdrop-blur flex items-center justify-between gap-2 z-10">
-            <div className="min-w-0 text-[11px] text-zinc-500 truncate">
-              {messages.length > 0 && (
-                <>
-                  {user.city} · {DIET_LABELS[user.diet]} ·{' '}
-                  <span className="tabular-nums">₹{user.budget}</span>
-                  {user.allergens.length > 0 && (
-                    <>
-                      {' '}
-                      · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void clearConversation()}
-                  disabled={streaming}
-                  className="h-7 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40"
-                >
-                  New chat
-                </button>
-              )}
+          <div className="absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
+            {messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => setRailOpen((v) => !v)}
-                aria-expanded={railOpen}
-                aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
-                title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
-                className="relative h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11] hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+                onClick={() => void clearConversation()}
+                disabled={streaming}
+                className="h-8 px-2.5 rounded-full border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:text-zinc-100 text-[11px] font-medium text-zinc-400 transition-colors cursor-pointer disabled:opacity-40"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                >
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <path d="M15 3v18" />
-                  {railOpen ? <path d="m10 9 3 3-3 3" /> : <path d="m11 15-3-3 3-3" />}
-                </svg>
-                {!railOpen && railBadgeCount > 0 && (
-                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050507]" />
-                )}
+                New chat
               </button>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setRailOpen((v) => !v)}
+              aria-expanded={railOpen}
+              aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
+              title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
+              className="relative h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M15 3v18" />
+                {railOpen ? <path d="m10 9 3 3-3 3" /> : <path d="m11 15-3-3 3-3" />}
+              </svg>
+              {!railOpen && railBadgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050507]" />
+              )}
+            </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 sm:py-6">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 pt-14 pb-5 sm:py-6">
             {messages.length === 0 ? (
               <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
