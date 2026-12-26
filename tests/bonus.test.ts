@@ -56,18 +56,27 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     await db.close();
   });
 
-  it('computes all 5 meal windows deterministically and degrades weather gracefully', async () => {
-    assert.equal(getMealWindow(new Date('2026-12-22T08:00:00')).window, 'breakfast');
-    assert.equal(getMealWindow(new Date('2026-12-22T13:00:00')).window, 'lunch');
-    assert.equal(getMealWindow(new Date('2026-12-22T17:00:00')).window, 'snacks');
-    assert.equal(getMealWindow(new Date('2026-12-22T20:30:00')).window, 'dinner');
-    assert.equal(getMealWindow(new Date('2026-12-22T01:30:00')).window, 'late-night');
+  it('computes all 5 meal windows deterministically in Asia/Kolkata (IST) regardless of host TZ', async () => {
+    // 02:30 UTC = 08:00 IST (breakfast)
+    assert.equal(getMealWindow(new Date('2026-12-22T02:30:00Z')).window, 'breakfast');
+    // 07:30 UTC = 13:00 IST (lunch)
+    assert.equal(getMealWindow(new Date('2026-12-22T07:30:00Z')).window, 'lunch');
+    // 11:30 UTC = 17:00 IST (snacks)
+    assert.equal(getMealWindow(new Date('2026-12-22T11:30:00Z')).window, 'snacks');
+    // 15:00 UTC = 20:30 IST (dinner)
+    assert.equal(getMealWindow(new Date('2026-12-22T15:00:00Z')).window, 'dinner');
+    // 18:30 UTC = 00:00 IST (late-night; verifies hour 24 % 24 -> 0)
+    const midnightIst = getMealWindow(new Date('2026-12-22T18:30:00Z'));
+    assert.equal(midnightIst.window, 'late-night');
+    assert.equal(midnightIst.hour, 0);
+    // 20:00 UTC = 01:30 IST (late-night)
+    assert.equal(getMealWindow(new Date('2026-12-22T20:00:00Z')).window, 'late-night');
 
     const weather = await getWeatherCue('Bengaluru', 12.97, 77.59, { fetchWeather: false });
     assert.equal(weather, null);
 
     const cue = buildContextCuePrompt({
-      mealWindow: getMealWindow(new Date('2026-12-22T20:30:00')),
+      mealWindow: getMealWindow(new Date('2026-12-22T15:00:00Z')),
       weather: {
         city: 'Bengaluru',
         temperatureC: 22,
@@ -211,6 +220,17 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     });
     assert.equal(badClose.status, 403);
 
+    // Cannot merge while group order is still OPEN (409)
+    const mergeOpen = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/merge-to-cart`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({})
+    });
+    assert.equal(mergeOpen.status, 409);
+
     // Host closes group order; further additions are rejected (409)
     const hostClose = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/close`, {
       method: 'POST',
@@ -228,5 +248,102 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
       body: JSON.stringify({ dishId: safeJainDish.id, quantity: 1 })
     });
     assert.equal(lateAdd.status, 409);
+
+    // Non-host cannot merge closed group order (403)
+    const badMerge = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/merge-to-cart`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jainFriend.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({})
+    });
+    assert.equal(badMerge.status, 403);
+
+    // Host merges closed group order into host cart (3 items total across 2 dishes)
+    const mergedRes = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/merge-to-cart`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ replaceCart: true })
+    });
+    assert.equal(mergedRes.status, 200);
+    const mergedBody = (await mergedRes.json()) as {
+      groupOrder: GroupOrderView;
+      cart: { restaurantId: string | null; itemCount: number; items: Array<{ dishId: string; quantity: number }> };
+    };
+    assert.equal(mergedBody.cart.restaurantId, openRest.id);
+    assert.equal(mergedBody.cart.itemCount, 3);
+    assert.equal(mergedBody.cart.items.length, 2);
+
+    // Overflow: host already has 2 of safeJainDish, add 48 more -> 50, then merging 2 more fails (400)
+    const fillCart = await fetch(`${baseUrl}/api/cart/items`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ dishId: safeJainDish.id, quantity: 48 })
+    });
+    assert.equal(fillCart.status, 200);
+
+    const overflowMerge = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/merge-to-cart`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ replaceCart: false })
+    });
+    assert.equal(overflowMerge.status, 400);
+    const overflowErr = (await overflowMerge.json()) as { code: string };
+    assert.equal(overflowErr.code, 'INVALID_QUANTITY');
+
+    // Mixed-diet host protection: Jain host cannot merge a non-Jain dish into their cart (422)
+    const mixedCreate = await fetch(`${baseUrl}/api/group-orders`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jainFriend.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ restaurantId: openRest.id })
+    });
+    assert.equal(mixedCreate.status, 201);
+    const mixedGroup = (await mixedCreate.json()) as GroupOrderView;
+
+    const addNonJain = await fetch(`${baseUrl}/api/group-orders/${mixedGroup.inviteCode}/items`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ dishId: nonJainDish.id, quantity: 1 })
+    });
+    assert.equal(addNonJain.status, 200);
+
+    const closeMixed = await fetch(`${baseUrl}/api/group-orders/${mixedGroup.inviteCode}/close`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jainFriend.token}` }
+    });
+    assert.equal(closeMixed.status, 200);
+
+    const mixedMerge = await fetch(`${baseUrl}/api/group-orders/${mixedGroup.inviteCode}/merge-to-cart`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jainFriend.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({})
+    });
+    assert.equal(mixedMerge.status, 422);
+
+    const friendCart = (await (
+      await fetch(`${baseUrl}/api/cart`, {
+        headers: { Authorization: `Bearer ${jainFriend.token}` }
+      })
+    ).json()) as { items: unknown[] };
+    assert.equal(friendCart.items.length, 0);
   });
 });

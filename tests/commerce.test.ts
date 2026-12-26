@@ -218,6 +218,30 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     });
     assert.equal(setZero.status, 200);
     assert.equal(setZero.data.items.length, 0);
+
+    // Cumulative cart quantity cap (30 + 21 > 50 rejected)
+    const add30 = await request<CartSummary>('POST', '/api/cart/items', {
+      token: nonveg.token,
+      body: { dishId: twoDishes[1].id, quantity: 30 }
+    });
+    assert.equal(add30.status, 200);
+    assert.equal(add30.data.itemCount, 30);
+
+    const overflow = await request<{ code: string }>('POST', '/api/cart/items', {
+      token: nonveg.token,
+      body: { dishId: twoDishes[1].id, quantity: 21 }
+    });
+    assert.equal(overflow.status, 400);
+    assert.equal(overflow.data.code, 'INVALID_QUANTITY');
+
+    const still30 = await request<CartSummary>('GET', '/api/cart', { token: nonveg.token });
+    assert.equal(still30.status, 200);
+    assert.equal(still30.data.itemCount, 30);
+
+    await request<CartSummary>('POST', '/api/cart/items', {
+      token: nonveg.token,
+      body: { dishId: twoDishes[1].id, quantity: 0 }
+    });
   });
 
   it('enforces confirmation_id hash, single-use, expiry, >₹2,000 gate, and isolation', async () => {

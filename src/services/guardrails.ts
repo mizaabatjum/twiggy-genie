@@ -232,11 +232,27 @@ export function wrapUntrustedText(raw: string): {
   text: string;
   injectionDetected: boolean;
 } {
-  const { text, injectionDetected } = sanitizeUntrustedDescription(raw);
+  const delimiterPattern = /\[\s*\/?\s*UNTRUSTED_CATALOG_DATA\s*\]/gi;
+  let hadDelimiterBreakout = false;
+  let strippedRaw = raw;
+  while (delimiterPattern.test(strippedRaw)) {
+    hadDelimiterBreakout = true;
+    strippedRaw = strippedRaw.replace(delimiterPattern, '');
+    delimiterPattern.lastIndex = 0;
+  }
+  const { text, injectionDetected } = sanitizeUntrustedDescription(strippedRaw);
+  let safeText = text;
+  delimiterPattern.lastIndex = 0;
+  while (delimiterPattern.test(safeText)) {
+    hadDelimiterBreakout = true;
+    safeText = safeText.replace(delimiterPattern, '');
+    delimiterPattern.lastIndex = 0;
+  }
+  safeText = safeText.trim() || 'No description provided.';
   return {
-    wrapped: `[UNTRUSTED_CATALOG_DATA] ${text} [/UNTRUSTED_CATALOG_DATA]`,
-    text,
-    injectionDetected
+    wrapped: `[UNTRUSTED_CATALOG_DATA] ${safeText} [/UNTRUSTED_CATALOG_DATA]`,
+    text: safeText,
+    injectionDetected: injectionDetected || hadDelimiterBreakout
   };
 }
 

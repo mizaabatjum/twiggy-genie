@@ -22,8 +22,14 @@ export interface SuggestionContext {
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 const weatherCache = new Map<string, { value: WeatherContext; expiresAt: number }>();
 
+const IST_HOUR_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Kolkata',
+  hour: 'numeric',
+  hour12: false
+});
+
 export function getMealWindow(date: Date = new Date()): MealWindowContext {
-  const hour = date.getHours();
+  const hour = Number(IST_HOUR_FORMATTER.format(date)) % 24;
   if (hour >= 5 && hour < 11) {
     return {
       window: 'breakfast',

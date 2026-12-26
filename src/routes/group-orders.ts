@@ -9,7 +9,8 @@ import {
   closeGroupOrder,
   createGroupOrder,
   getGroupOrderByInvite,
-  listUserGroupOrders
+  listUserGroupOrders,
+  mergeGroupOrderToCart
 } from '../services/group-orders.js';
 
 function decodeCode(raw: string): string {
@@ -76,6 +77,16 @@ export async function handleBonusRequest(
       const { user } = await requireUser(db, req.headers.authorization);
       const inviteCode = decodeCode(closeMatch[1]);
       sendJson(res, 200, await closeGroupOrder(db, user, inviteCode));
+      return true;
+    }
+
+    const mergeMatch = /^\/api\/group-orders\/([^/]+)\/merge-to-cart$/.exec(pathname);
+    if (method === 'POST' && mergeMatch) {
+      const { user } = await requireUser(db, req.headers.authorization);
+      const inviteCode = decodeCode(mergeMatch[1]);
+      const body = await readJsonBody(req);
+      const replaceCart = body.replaceCart === true;
+      sendJson(res, 200, await mergeGroupOrderToCart(db, user, inviteCode, { replaceCart }));
       return true;
     }
 

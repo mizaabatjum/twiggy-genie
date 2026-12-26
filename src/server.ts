@@ -248,10 +248,31 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       }
     }
 
+    if (url.pathname === '/mcp') {
+      const mcpIpLimit = checkRateLimit(`mcp:ip:${clientIp}`, 600, 60_000);
+      if (!mcpIpLimit.allowed) {
+        res.setHeader('Retry-After', String(mcpIpLimit.retryAfterSec));
+        sendJson(res, 429, {
+          error: 'Too many requests, please retry later',
+          code: 'RATE_LIMITED'
+        });
+        return;
+      }
+    }
+
     (async () => {
       if (url.pathname === '/mcp') {
         try {
           const { user } = await requireUser(db, req.headers.authorization);
+          const mcpUserLimit = checkRateLimit(`mcp:user:${user.id}`, 180, 60_000);
+          if (!mcpUserLimit.allowed) {
+            res.setHeader('Retry-After', String(mcpUserLimit.retryAfterSec));
+            sendJson(res, 429, {
+              error: 'Too many requests, please retry later',
+              code: 'RATE_LIMITED'
+            });
+            return;
+          }
           await handleMcpHttpRequest(req, res, db, user);
         } catch (err) {
           if (err instanceof AuthError) {

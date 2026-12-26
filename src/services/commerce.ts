@@ -470,6 +470,18 @@ export async function addToCart(
         [user.id, dish.id, quantity, now]
       );
     } else {
+      const existing = await tx.queryOne<{ quantity: number }>(
+        'SELECT quantity FROM cart_items WHERE user_id = $1 AND dish_id = $2',
+        [user.id, dish.id]
+      );
+      const currentQty = existing ? Number(existing.quantity) : 0;
+      if (currentQty + quantity > 50) {
+        throw new GuardrailError(
+          400,
+          'INVALID_QUANTITY',
+          `Cannot exceed maximum quantity of 50 per dish (current: ${currentQty}, requested: +${quantity}).`
+        );
+      }
       await tx.execute(
         `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
          VALUES ($1, $2, $3, $4)

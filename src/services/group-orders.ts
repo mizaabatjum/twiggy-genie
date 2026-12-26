@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import type { DbClient } from '../db/database.js';
-import type { User, VegType } from '../types.js';
+import type { CartSummary, User, VegType } from '../types.js';
 import {
   DELIVERY_FEE,
   GuardrailError,
   assertDishAllowedForUser,
   requiresHighBudgetConfirmation
 } from './guardrails.js';
+import { viewCart } from './commerce.js';
 
 export interface GroupOrderItemView {
   participantUserId: string;
@@ -291,4 +292,142 @@ export async function closeGroupOrder(
     row.id
   ]);
   return hydrateGroupOrder(db, refreshed ?? { ...row, status: 'CLOSED', updated_at: now });
+}
+
+export async function mergeGroupOrderToCart(
+  db: DbClient,
+  hostUser: User,
+  inviteCode: string,
+  options: { replaceCart?: boolean } = {}
+): Promise<{ groupOrder: GroupOrderView; cart: CartSummary }> {
+  return db.withTransaction(async (tx) => {
+    const groupRow = await tx.queryOne<GroupOrderRow>(
+      'SELECT * FROM group_orders WHERE invite_code = $1 FOR UPDATE',
+      [inviteCode.trim()]
+    );
+    if (!groupRow) {
+      throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
+    }
+    if (groupRow.host_user_id !== hostUser.id) {
+      throw new GuardrailError(
+        403,
+        'HOST_ONLY',
+        'Only the host who created this group order can merge it into their cart.'
+      );
+    }
+    if (groupRow.status !== 'CLOSED') {
+      throw new GuardrailError(
+        409,
+        'GROUP_ORDER_OPEN',
+        'Close the group order before merging it into your cart.'
+      );
+    }
+
+    const rRow = await tx.queryOne<{ is_open: number; name: string }>(
+      'SELECT is_open, name FROM restaurants WHERE id = $1',
+      [groupRow.restaurant_id]
+    );
+    if (!rRow || Number(rRow.is_open) !== 1) {
+      throw new GuardrailError(
+        409,
+        'RESTAURANT_CLOSED',
+        `Cannot merge group order: "${groupRow.restaurant_name}" is currently closed.`
+      );
+    }
+
+    const groupOrder = await hydrateGroupOrder(tx, groupRow);
+    if (groupOrder.items.length === 0) {
+      throw new GuardrailError(
+        400,
+        'EMPTY_GROUP_ORDER',
+        'Cannot merge an empty group order into your cart.'
+      );
+    }
+
+    const aggregated = new Map<string, number>();
+    for (const item of groupOrder.items) {
+      const next = (aggregated.get(item.dishId) ?? 0) + item.quantity;
+      if (next > 50) {
+        throw new GuardrailError(
+          400,
+          'INVALID_QUANTITY',
+          `Aggregated quantity for dish '${item.dishName}' exceeds maximum of 50.`
+        );
+      }
+      aggregated.set(item.dishId, next);
+    }
+
+    // Ensure every merged dish satisfies the host's diet/allergen guardrails so merge never poisons checkout.
+    for (const dishId of aggregated.keys()) {
+      const dRow = await tx.queryOne<{
+        id: string;
+        name: string;
+        veg_type: VegType;
+        jain_friendly: number;
+        allergens_json: string;
+      }>(
+        'SELECT id, name, veg_type, jain_friendly, allergens_json FROM dishes WHERE id = $1',
+        [dishId]
+      );
+      if (!dRow) {
+        throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
+      }
+      assertDishAllowedForUser({
+        userDiet: hostUser.diet,
+        userAllergens: hostUser.allergens,
+        restaurantName: rRow.name,
+        restaurantIsOpen: Number(rRow.is_open) === 1,
+        dishName: dRow.name,
+        dishVegType: dRow.veg_type,
+        dishJainFriendly: Number(dRow.jain_friendly) === 1,
+        dishAllergens: JSON.parse(dRow.allergens_json) as string[]
+      });
+    }
+
+    // Serialize concurrent cart mutations for the host.
+    await tx.queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1 FOR UPDATE', [
+      hostUser.id
+    ]);
+
+    const currentCart = await viewCart(tx, hostUser);
+    if (currentCart.restaurantId && currentCart.restaurantId !== groupRow.restaurant_id) {
+      if (!options.replaceCart) {
+        throw new GuardrailError(
+          409,
+          'DIFFERENT_RESTAURANT',
+          `Your cart already has items from ${currentCart.restaurantName} (${currentCart.restaurantId}). Pass replaceCart: true to switch to ${groupRow.restaurant_name}.`
+        );
+      }
+      await tx.execute('DELETE FROM cart_items WHERE user_id = $1', [hostUser.id]);
+    } else if (options.replaceCart) {
+      await tx.execute('DELETE FROM cart_items WHERE user_id = $1', [hostUser.id]);
+    }
+
+    const now = new Date().toISOString();
+    for (const [dishId, qty] of aggregated.entries()) {
+      const existing = await tx.queryOne<{ quantity: number }>(
+        'SELECT quantity FROM cart_items WHERE user_id = $1 AND dish_id = $2',
+        [hostUser.id, dishId]
+      );
+      const nextQty = (existing ? Number(existing.quantity) : 0) + qty;
+      if (nextQty > 50) {
+        throw new GuardrailError(
+          400,
+          'INVALID_QUANTITY',
+          `Merging dish '${dishId}' would exceed maximum cart quantity of 50.`
+        );
+      }
+      await tx.execute(
+        `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT(user_id, dish_id) DO UPDATE SET
+           quantity = cart_items.quantity + excluded.quantity,
+           updated_at = excluded.updated_at`,
+        [hostUser.id, dishId, qty, now]
+      );
+    }
+
+    const cart = await viewCart(tx, hostUser);
+    return { groupOrder, cart };
+  });
 }

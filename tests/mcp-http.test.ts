@@ -300,4 +300,53 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       await b.close();
     }
   });
+
+  it('enforces per-user rate limit on /mcp (180 req/min) without blocking another user', async () => {
+    const userA = await mintEvalToken({
+      diet: 'veg',
+      allergens: [],
+      city: 'Bengaluru',
+      budget: 500
+    });
+    const userB = await mintEvalToken({
+      diet: 'veg',
+      allergens: [],
+      city: 'Bengaluru',
+      budget: 500
+    });
+
+    const hitMcp = (token: string) =>
+      fetch(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream'
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/list',
+          params: {}
+        })
+      });
+
+    let lastStatus = 0;
+    for (let i = 0; i < 180; i++) {
+      const res = await hitMcp(userA);
+      lastStatus = res.status;
+      assert.equal(lastStatus, 200, `Expected request ${i + 1} for userA to pass`);
+      await res.arrayBuffer();
+    }
+
+    const blocked = await hitMcp(userA);
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+    const body = (await blocked.json()) as { code?: string };
+    assert.equal(body.code, 'RATE_LIMITED');
+
+    const userBOk = await hitMcp(userB);
+    assert.equal(userBOk.status, 200);
+    await userBOk.arrayBuffer();
+  });
 });

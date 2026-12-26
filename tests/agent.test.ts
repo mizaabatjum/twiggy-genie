@@ -413,4 +413,148 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
       delete process.env.GEMINI_API_KEY;
     }
   });
+
+  it('streams SSE token deltas incrementally and executes consecutive read-only tool calls in parallel', async () => {
+    const { token, userId } = await mintEvalToken();
+    const user = (await db.queryOne<{
+      id: string;
+      email: string;
+      name: string;
+      city: string;
+      diet: 'veg' | 'jain' | 'eggetarian' | 'nonveg';
+      allergens_json: string;
+      budget: number;
+      lat: number;
+      lng: number;
+      created_at: string;
+    }>('SELECT * FROM users WHERE id = $1', [userId]))!;
+
+    process.env.GEMINI_API_KEY = 'mock-stream-key';
+    const originalFetch = globalThis.fetch;
+    let step = 0;
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!urlStr.includes('generativelanguage.googleapis.com')) {
+        return originalFetch(input, init);
+      }
+      step += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as { stream?: boolean };
+      assert.equal(body.stream, true);
+
+      const sseBody =
+        step === 1
+          ? [
+              'data: {"choices":[{"delta":{"tool_calls":[{"id":"tc_1","function":{"name":"view_cart","arguments":"{}"}},{"id":"tc_2","function":{"name":"search_restaurants","arguments":"{\\"query\\":\\"dosa\\"}"}}]}}]}\n\n',
+              'data: {"usage":{"prompt_tokens":15,"completion_tokens":8}}\n\n',
+              'data: [DONE]\n\n'
+            ].join('')
+          : [
+              'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
+              'data: {"choices":[{"delta":{"content":"from "}}]}\n\n',
+              'data: {"choices":[{"delta":{"content":"stream!"}}]}\n\n',
+              'data: {"usage":{"prompt_tokens":20,"completion_tokens":6}}\n\n',
+              'data: [DONE]\n\n'
+            ].join('');
+
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    }) as typeof globalThis.fetch;
+
+    const deltas: string[] = [];
+    try {
+      const result = await runGenieAgent({
+        db,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          city: user.city,
+          diet: user.diet,
+          allergens: JSON.parse(user.allergens_json) as string[],
+          budget: user.budget,
+          lat: user.lat,
+          lng: user.lng,
+          createdAt: user.created_at
+        },
+        bearerToken: token,
+        mcpUrl: `${baseUrl}/mcp`,
+        message: 'find dosa',
+        persistHistory: false,
+        callbacks: { onDelta: (d) => deltas.push(d) }
+      });
+      assert.deepEqual(deltas, ['Hello ', 'from ', 'stream!']);
+      assert.equal(result.reply, 'Hello from stream!');
+      assert.equal(result.traces.length, 2);
+      assert.equal(result.traces[0].tool, 'view_cart');
+      assert.equal(result.traces[1].tool, 'search_restaurants');
+      assert.equal(result.promptTokens, 35);
+      assert.equal(result.completionTokens, 14);
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.GEMINI_API_KEY;
+    }
+  });
+
+  it('throws on mid-stream SSE error chunk instead of returning Done.', async () => {
+    const { token, userId } = await mintEvalToken();
+    const user = (await db.queryOne<{
+      id: string;
+      email: string;
+      name: string;
+      city: string;
+      diet: 'veg' | 'jain' | 'eggetarian' | 'nonveg';
+      allergens_json: string;
+      budget: number;
+      lat: number;
+      lng: number;
+      created_at: string;
+    }>('SELECT * FROM users WHERE id = $1', [userId]))!;
+
+    process.env.GEMINI_API_KEY = 'mock-stream-error-key';
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!urlStr.includes('generativelanguage.googleapis.com')) {
+        return originalFetch(input, init);
+      }
+      const sseBody = 'data: {"error":{"message":"Quota exceeded mid-stream"}}\n\ndata: [DONE]\n\n';
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    }) as typeof globalThis.fetch;
+
+    try {
+      await assert.rejects(
+        () =>
+          runGenieAgent({
+            db,
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              city: user.city,
+              diet: user.diet,
+              allergens: JSON.parse(user.allergens_json) as string[],
+              budget: user.budget,
+              lat: user.lat,
+              lng: user.lng,
+              createdAt: user.created_at
+            },
+            bearerToken: token,
+            mcpUrl: `${baseUrl}/mcp`,
+            message: 'order dosa',
+            persistHistory: false
+          }),
+        /Quota exceeded mid-stream/
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.GEMINI_API_KEY;
+    }
+  });
 });
