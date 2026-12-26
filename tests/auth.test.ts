@@ -281,4 +281,87 @@ describe('ISSUE-002 Auth and per-user isolation', () => {
     const cartA = await db.query('SELECT * FROM cart_items WHERE user_id = $1', [a.data.user.id]);
     assert.equal(cartA.length, 1);
   });
+
+  it('supports password-verified email change, password change (revoking other sessions), and account deletion', async () => {
+    const signup = await request<{ token: string; user: User }>('POST', '/api/auth/signup', {
+      body: {
+        email: 'acct-mgr@twiggy.local',
+        password: 'password123',
+        name: 'Acct Tester',
+        city: 'Pune',
+        diet: 'veg',
+        allergens: [],
+        budget: 600
+      }
+    });
+    assert.equal(signup.status, 201);
+    const token1 = signup.data.token;
+
+    const login2 = await request<{ token: string; user: User }>('POST', '/api/auth/login', {
+      body: { email: 'acct-mgr@twiggy.local', password: 'password123' }
+    });
+    assert.equal(login2.status, 200);
+    const token2 = login2.data.token;
+
+    // Wrong password rejected for email change
+    const badEmail = await request<{ code: string }>('PATCH', '/api/auth/email', {
+      token: token1,
+      body: { currentPassword: 'wrong', newEmail: 'acct-new@twiggy.local' }
+    });
+    assert.equal(badEmail.status, 401);
+
+    // Valid email change succeeds
+    const goodEmail = await request<{ user: User }>('PATCH', '/api/auth/email', {
+      token: token1,
+      body: { currentPassword: 'password123', newEmail: 'acct-new@twiggy.local' }
+    });
+    assert.equal(goodEmail.status, 200);
+    assert.equal(goodEmail.data.user.email, 'acct-new@twiggy.local');
+
+    // Duplicate email rejected with 409
+    const dupEmail = await request<{ code: string }>('PATCH', '/api/auth/email', {
+      token: token1,
+      body: { currentPassword: 'password123', newEmail: 'demo@twiggy.local' }
+    });
+    assert.equal(dupEmail.status, 409);
+    assert.equal(dupEmail.data.code, 'EMAIL_TAKEN');
+
+    // Too-short password rejected
+    const shortPw = await request<{ code: string }>('POST', '/api/auth/password', {
+      token: token1,
+      body: { currentPassword: 'password123', newPassword: '123' }
+    });
+    assert.equal(shortPw.status, 400);
+
+    // Valid password change keeps current token and revokes other token
+    const goodPw = await request<{ ok: boolean }>('POST', '/api/auth/password', {
+      token: token1,
+      body: { currentPassword: 'password123', newPassword: 'newpassword456' }
+    });
+    assert.equal(goodPw.status, 200);
+    assert.equal(goodPw.data.ok, true);
+
+    const oldTokenCheck = await request('GET', '/api/profile', { token: token2 });
+    assert.equal(oldTokenCheck.status, 401);
+
+    const currentTokenCheck = await request('GET', '/api/profile', { token: token1 });
+    assert.equal(currentTokenCheck.status, 200);
+
+    // Delete account rejects wrong password, then succeeds and revokes token
+    const badDel = await request<{ code: string }>('DELETE', '/api/auth/account', {
+      token: token1,
+      body: { currentPassword: 'password123' }
+    });
+    assert.equal(badDel.status, 401);
+
+    const goodDel = await request<{ ok: boolean }>('DELETE', '/api/auth/account', {
+      token: token1,
+      body: { currentPassword: 'newpassword456' }
+    });
+    assert.equal(goodDel.status, 200);
+    assert.equal(goodDel.data.ok, true);
+
+    const afterDel = await request('GET', '/api/profile', { token: token1 });
+    assert.equal(afterDel.status, 401);
+  });
 });

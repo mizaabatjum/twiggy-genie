@@ -2,7 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DbClient } from '../db/database.js';
 import {
   AuthError,
+  changeUserEmail,
+  changeUserPassword,
   createEvalToken,
+  deleteUserAccount,
   loginUser,
   logoutToken,
   requireUser,
@@ -98,6 +101,30 @@ export async function handleAuthRequest(
       const body = await readJsonBody(req);
       const updated = await updateUserProfile(db, user.id, body);
       sendJson(res, 200, { user: updated });
+      return true;
+    }
+
+    if (method === 'PATCH' && pathname === '/api/auth/email') {
+      const { user } = await requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      const updated = await changeUserEmail(db, user.id, body);
+      sendJson(res, 200, { user: updated });
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/password') {
+      const { user, token } = await requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      await changeUserPassword(db, user.id, token, body);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    if (method === 'DELETE' && pathname === '/api/auth/account') {
+      const { user } = await requireUser(db, req.headers.authorization);
+      const body = await readJsonBody(req);
+      await deleteUserAccount(db, user.id, body);
+      sendJson(res, 200, { ok: true });
       return true;
     }
 

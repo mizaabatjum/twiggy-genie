@@ -524,6 +524,17 @@ export default function App() {
   const chatAbortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [accountModalTab, setAccountModalTab] = useState<'email' | 'password' | 'delete'>('email');
+  const [accountCurrentPassword, setAccountCurrentPassword] = useState('');
+  const [accountNewEmail, setAccountNewEmail] = useState('');
+  const [accountNewPassword, setAccountNewPassword] = useState('');
+  const [accountError, setAccountError] = useState('');
+  const [accountSuccess, setAccountSuccess] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
   const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(
     speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition
@@ -640,13 +651,28 @@ export default function App() {
   }, [messages, streaming]);
 
   useEffect(() => {
-    if (!openPickerMsgId) return;
+    if (!openPickerMsgId && !accountMenuOpen && !accountModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenPickerMsgId(null);
+      if (e.key === 'Escape') {
+        setOpenPickerMsgId(null);
+        setAccountMenuOpen(false);
+        setAccountModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPickerMsgId]);
+  }, [openPickerMsgId, accountMenuOpen, accountModalOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onClickOutside);
+    return () => window.removeEventListener('mousedown', onClickOutside);
+  }, [accountMenuOpen]);
 
   const activeOrderId = orders.find(
     (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
@@ -708,7 +734,116 @@ export default function App() {
     }
   };
 
+  const openAccountModal = (tab: 'email' | 'password' | 'delete' = 'email') => {
+    setAccountMenuOpen(false);
+    setAccountModalTab(tab);
+    setAccountCurrentPassword('');
+    setAccountNewEmail(user?.email ?? '');
+    setAccountNewPassword('');
+    setAccountError('');
+    setAccountSuccess('');
+    setAccountModalOpen(true);
+  };
+
+  const handleChangeEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountError('');
+    setAccountSuccess('');
+    setAccountBusy(true);
+    try {
+      const res = await fetch('/api/auth/email', {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          currentPassword: accountCurrentPassword,
+          newEmail: accountNewEmail
+        })
+      });
+      const data = (await res.json()) as { user?: User; error?: string };
+      if (!res.ok || !data.user) {
+        setAccountError(data.error || 'Could not update email.');
+        return;
+      }
+      setUser(data.user);
+      setAccountCurrentPassword('');
+      setAccountSuccess('Email updated.');
+    } catch {
+      setAccountError('Network error while updating email.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountError('');
+    setAccountSuccess('');
+    setAccountBusy(true);
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          currentPassword: accountCurrentPassword,
+          newPassword: accountNewPassword
+        })
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setAccountError(data.error || 'Could not update password.');
+        return;
+      }
+      setAccountCurrentPassword('');
+      setAccountNewPassword('');
+      setAccountSuccess('Password updated. Other sessions have been signed out.');
+    } catch {
+      setAccountError('Network error while updating password.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountError('');
+    setAccountSuccess('');
+    setAccountBusy(true);
+    try {
+      const res = await fetch('/api/auth/account', {
+        method: 'DELETE',
+        headers: authHeaders(),
+        body: JSON.stringify({ currentPassword: accountCurrentPassword })
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setAccountError(data.error || 'Could not delete account.');
+        return;
+      }
+      setAccountModalOpen(false);
+      exitVoiceMode();
+      localStorage.removeItem('twiggy_token');
+      setToken(null);
+      setUser(null);
+      setMessages([]);
+      setCart(null);
+      setOrders([]);
+      setGroupOrders([]);
+      setPreview(null);
+      setOpenPickerMsgId(null);
+      setSideError('');
+      setProfileError('');
+      setEmail('demo@twiggy.local');
+      setPassword('twiggy123');
+    } catch {
+      setAccountError('Network error while deleting account.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
   const logout = async () => {
+    setAccountMenuOpen(false);
+    setAccountModalOpen(false);
     exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
@@ -1402,7 +1537,18 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setAuthMode((m) => (m === 'login' ? 'signup' : 'login'))}
+              onClick={() => {
+                setAuthError('');
+                if (authMode === 'login') {
+                  setAuthMode('signup');
+                  setEmail('');
+                  setPassword('');
+                } else {
+                  setAuthMode('login');
+                  if (!email) setEmail('demo@twiggy.local');
+                  if (!password) setPassword('twiggy123');
+                }
+              }}
               className="h-10 px-4 rounded-xl border border-zinc-800 bg-[#141419] hover:border-zinc-700 text-zinc-200 font-medium text-sm transition-colors cursor-pointer"
             >
               {authMode === 'login' ? 'Sign up' : 'Back to login'}
@@ -1430,27 +1576,132 @@ export default function App() {
           </span>
         </span>
 
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:bg-rose-950/25 hover:border-rose-500/40 text-xs font-medium text-zinc-300 hover:text-rose-200 flex items-center gap-1.5 transition-all cursor-pointer"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-3.5 w-3.5 text-zinc-400"
-            aria-hidden="true"
+        <div ref={accountMenuRef} className="relative">
+          <button
+            type="button"
+            aria-expanded={accountMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setAccountMenuOpen((v) => !v)}
+            className="h-9 pl-3 pr-2.5 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer"
           >
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <line x1="21" x2="9" y1="12" y2="12" />
-          </svg>
-          <span>Log out</span>
-        </button>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 text-zinc-400"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M20 21a8 8 0 0 0-16 0" />
+            </svg>
+            <span className="max-w-[120px] truncate">{user.name || 'Account'}</span>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`h-3.5 w-3.5 text-zinc-500 transition-transform ${
+                accountMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+
+          {accountMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-2 w-60 rounded-2xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/70 p-1.5 z-50 space-y-1"
+            >
+              <div className="px-3 py-2.5 rounded-xl bg-[#07070b]">
+                <div className="text-xs font-semibold text-zinc-100 truncate">
+                  {user.name || 'Twiggy Foodie'}
+                </div>
+                <div className="mt-0.5 text-[11px] font-mono text-zinc-500 truncate">
+                  {user.email}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setProfileError('');
+                  setRailTab('settings');
+                  setRailOpen(true);
+                }}
+                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 text-zinc-400"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
+                </svg>
+                <span>Settings & safety rules</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => openAccountModal('email')}
+                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 text-zinc-400"
+                  aria-hidden="true"
+                >
+                  <rect width="18" height="11" x="3" y="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span>Manage account</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void logout()}
+                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-300 hover:bg-rose-950/35 hover:text-rose-200 flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 text-zinc-400"
+                  aria-hidden="true"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" x2="9" y1="12" y2="12" />
+                </svg>
+                <span>Log out</span>
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
@@ -2297,6 +2548,160 @@ export default function App() {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {accountModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setAccountModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Manage account"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-50">Manage account</h3>
+                <p className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">{user.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(false)}
+                aria-label="Close account modal"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex gap-1.5 rounded-xl bg-[#07070b] p-1">
+              {(['email', 'password', 'delete'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setAccountModalTab(tab);
+                    setAccountError('');
+                    setAccountSuccess('');
+                  }}
+                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    accountModalTab === tab
+                      ? tab === 'delete'
+                        ? 'bg-rose-950/45 text-rose-200 border border-rose-500/35'
+                        : 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30'
+                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  {tab === 'email' ? 'Email' : tab === 'password' ? 'Password' : 'Delete'}
+                </button>
+              ))}
+            </div>
+
+            {accountError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                {accountError}
+              </div>
+            )}
+            {accountSuccess && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
+                {accountSuccess}
+              </div>
+            )}
+
+            {accountModalTab === 'email' && (
+              <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">New email</label>
+                  <input
+                    type="email"
+                    required
+                    value={accountNewEmail}
+                    onChange={(e) => setAccountNewEmail(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Current password</label>
+                  <input
+                    type="password"
+                    required
+                    value={accountCurrentPassword}
+                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={accountBusy}
+                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  {accountBusy ? 'Updating...' : 'Update email'}
+                </button>
+              </form>
+            )}
+
+            {accountModalTab === 'password' && (
+              <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Current password</label>
+                  <input
+                    type="password"
+                    required
+                    value={accountCurrentPassword}
+                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">New password (min 6 characters)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={accountNewPassword}
+                    onChange={(e) => setAccountNewPassword(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={accountBusy}
+                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  {accountBusy ? 'Updating...' : 'Update password'}
+                </button>
+              </form>
+            )}
+
+            {accountModalTab === 'delete' && (
+              <form onSubmit={(e) => void handleDeleteAccount(e)} className="space-y-3">
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Deleting your account permanently removes your profile, sessions, cart, orders, and chat history.
+                </p>
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-zinc-400">Confirm with current password</label>
+                  <input
+                    type="password"
+                    required
+                    value={accountCurrentPassword}
+                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-rose-500/70 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={accountBusy}
+                  className="w-full h-10 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  {accountBusy ? 'Deleting...' : 'Delete account permanently'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

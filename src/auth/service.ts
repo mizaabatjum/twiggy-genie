@@ -466,3 +466,87 @@ export async function updateUserProfile(
   }
   return updated;
 }
+
+async function verifyCurrentPassword(
+  db: DbClient,
+  userId: string,
+  currentPassword: unknown
+): Promise<UserRow> {
+  if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'Current password is required');
+  }
+
+  const row = await db.queryOne<UserRow>(
+    `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
+     FROM users WHERE id = $1`,
+    [userId]
+  );
+  if (!row) {
+    throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+  if (!verifyPassword(currentPassword, row.password_hash)) {
+    throw new AuthError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect');
+  }
+  return row;
+}
+
+export async function changeUserEmail(
+  db: DbClient,
+  userId: string,
+  input: { currentPassword?: unknown; newEmail?: unknown }
+): Promise<User> {
+  const row = await verifyCurrentPassword(db, userId, input.currentPassword);
+  const nextEmail = normalizeEmail(input.newEmail);
+
+  if (nextEmail === row.email.toLowerCase()) {
+    return rowToUser(row);
+  }
+
+  const existing = await db.queryOne<{ id: string }>(
+    'SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2',
+    [nextEmail, userId]
+  );
+  if (existing) {
+    throw new AuthError(409, 'EMAIL_TAKEN', 'An account with this email already exists');
+  }
+
+  await db.execute('UPDATE users SET email = $1 WHERE id = $2', [nextEmail, userId]);
+  const updated = await getUserById(db, userId);
+  if (!updated) {
+    throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+  return updated;
+}
+
+export async function changeUserPassword(
+  db: DbClient,
+  userId: string,
+  currentToken: string,
+  input: { currentPassword?: unknown; newPassword?: unknown }
+): Promise<void> {
+  await verifyCurrentPassword(db, userId, input.currentPassword);
+  if (typeof input.newPassword !== 'string' || input.newPassword.length < 6) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'New password must be at least 6 characters');
+  }
+  if (input.newPassword.length > 200) {
+    throw new AuthError(400, 'INVALID_PASSWORD', 'New password is too long');
+  }
+
+  const nextHash = hashPassword(input.newPassword);
+  await db.withTransaction(async (tx) => {
+    await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [nextHash, userId]);
+    await tx.execute('DELETE FROM auth_tokens WHERE user_id = $1 AND token <> $2', [
+      userId,
+      currentToken
+    ]);
+  });
+}
+
+export async function deleteUserAccount(
+  db: DbClient,
+  userId: string,
+  input: { currentPassword?: unknown }
+): Promise<void> {
+  await verifyCurrentPassword(db, userId, input.currentPassword);
+  await db.execute('DELETE FROM users WHERE id = $1', [userId]);
+}
