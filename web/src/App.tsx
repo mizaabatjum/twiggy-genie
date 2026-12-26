@@ -2267,23 +2267,23 @@ export default function App() {
                     )}
                   </span>
                 </div>
-                <h2 className="relative text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-50">
+                <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
                   What would you like to eat?
                 </h2>
-                <p className="relative mt-2.5 text-sm text-zinc-400 max-w-md">
+                <p className="relative mt-2 text-[13px] text-zinc-400 max-w-md">
                   Describe cravings, budget, or spice level. Genie checks safe menus over MCP before adding anything.
                 </p>
-                <div className="relative mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+                <div className="relative mt-6 w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item.title}
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className={`group h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d13] ${item.hover} p-4 transition-all text-left cursor-pointer disabled:opacity-50`}
+                      className={`group h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d13] ${item.hover} p-3.5 transition-all text-left cursor-pointer disabled:opacity-50`}
                     >
-                      <div className="text-sm font-medium text-zinc-100">{item.title}</div>
-                      <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
+                      <div className="text-[13px] font-medium text-zinc-100">{item.title}</div>
+                      <div className="mt-0.5 text-xs text-zinc-500">{item.subtitle}</div>
                     </button>
                   ))}
                 </div>
