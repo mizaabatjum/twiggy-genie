@@ -2242,24 +2242,6 @@ export default function App() {
                   aria-hidden="true"
                   className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[260px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[110px]"
                 />
-                <div className="relative inline-flex items-center rounded-full border border-zinc-800/90 bg-[#0d0d13] px-3 py-1 text-[11px] text-zinc-400 mb-4">
-                  <span>
-                    {user.city} · <span className="text-zinc-200">{DIET_LABELS[user.diet]}</span> ·{' '}
-                    <span className="tabular-nums text-zinc-200">₹{user.budget}</span>
-                    {user.allergens.length > 0 && (
-                      <>
-                        {' '}
-                        · No {user.allergens.join(', ')}
-                      </>
-                    )}
-                    {contextCue && (
-                      <>
-                        {' '}
-                        · {contextCue.mealWindow.label}
-                      </>
-                    )}
-                  </span>
-                </div>
                 <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-zinc-50">
                   What would you like to eat?
                 </h2>
