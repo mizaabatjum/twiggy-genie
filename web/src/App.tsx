@@ -41,6 +41,7 @@ interface ChatMessage {
   content: string;
   traces: ToolTrace[];
   suggestedDishes?: SuggestedDish[];
+  createdAt?: string;
   isError?: boolean;
 }
 
@@ -214,6 +215,21 @@ function canShowAddToCart(m: ChatMessage): boolean {
     (t) => !t.isError && (t.tool === 'place_order' || t.tool === 'cancel_order')
   );
   return !finalizedOrder;
+}
+
+function formatMessageTimestamp(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return timeStr;
+  const dateStr = date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return `${dateStr}, ${timeStr}`;
 }
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
@@ -726,7 +742,8 @@ export default function App() {
       id: `local_u_${Date.now()}`,
       role: 'user',
       content: trimmed,
-      traces: []
+      traces: [],
+      createdAt: new Date().toISOString()
     };
     const assistantId = `local_a_${Date.now()}`;
     const assistantMsg: ChatMessage = {
@@ -830,6 +847,10 @@ export default function App() {
       }
     } finally {
       chatAbortRef.current = null;
+      const finishedAt = new Date().toISOString();
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId && !m.createdAt ? { ...m, createdAt: finishedAt } : m))
+      );
       setStreaming(false);
       if (voiceModeRef.current && streamedReply.trim()) {
         speakAndResume(streamedReply);
@@ -1548,31 +1569,41 @@ export default function App() {
                               </div>
                             )}
 
-                            {canShowAddToCart(m) && (
-                              <div className="pt-0.5">
-                                <button
-                                  type="button"
-                                  disabled={streaming}
-                                  aria-expanded={openPickerMsgId === m.id}
-                                  onClick={() => void openDishPicker(m)}
-                                  className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
-                                >
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
+                            {(canShowAddToCart(m) || (m.content && m.createdAt)) && (
+                              <div className="pt-0.5 flex items-center gap-3 flex-wrap">
+                                {canShowAddToCart(m) && (
+                                  <button
+                                    type="button"
+                                    disabled={streaming}
+                                    aria-expanded={openPickerMsgId === m.id}
+                                    onClick={() => void openDishPicker(m)}
+                                    className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
                                   >
-                                    <circle cx="9" cy="21" r="1" />
-                                    <circle cx="20" cy="21" r="1" />
-                                    <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
-                                  </svg>
-                                  <span>Add to Cart</span>
-                                </button>
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    >
+                                      <circle cx="9" cy="21" r="1" />
+                                      <circle cx="20" cy="21" r="1" />
+                                      <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
+                                    </svg>
+                                    <span>Add to Cart</span>
+                                  </button>
+                                )}
+                                {m.createdAt && (
+                                  <time
+                                    dateTime={m.createdAt}
+                                    className="text-[11px] text-zinc-600 tabular-nums"
+                                  >
+                                    {formatMessageTimestamp(m.createdAt)}
+                                  </time>
+                                )}
                               </div>
                             )}
                           </div>
