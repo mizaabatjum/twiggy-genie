@@ -1705,6 +1705,8 @@ export default function App() {
       setPreview(null);
       setHighBudgetConfirmed(false);
       await Promise.all([refreshCartAndOrders(), refreshThreads()]);
+      dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'cart' });
+      dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'orders' } });
     } catch {
       setSideError('Network error while placing order.');
     }
@@ -2560,7 +2562,8 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="max-w-[740px] mx-auto space-y-8 pt-4 pb-8">
+              <>
+              <div className="max-w-[740px] mx-auto space-y-6 pt-4 pb-2">
                 {messages.map((m, msgIndex) =>
                   m.role === 'user' ? (
                     <div key={m.id} className="flex justify-end">
@@ -2796,7 +2799,7 @@ export default function App() {
                                       key={chip}
                                       type="button"
                                       onClick={() => void sendMessage(chip)}
-                                      className="tg-rim h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors duration-150 cursor-pointer"
+                                      className="tg-rim min-h-9 px-3.5 py-1.5 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-sm text-zinc-200 hover:text-white transition-colors duration-150 cursor-pointer"
                                     >
                                       {chip}
                                     </button>
@@ -2808,8 +2811,9 @@ export default function App() {
                     </div>
                   )
                 )}
-                <div ref={endRef} />
               </div>
+              <div ref={endRef} />
+              </>
             )}
           </div>
 
@@ -3550,7 +3554,7 @@ export default function App() {
 
             <div className="space-y-2">
               <div className="space-y-1">
-                <label htmlFor="pref-city" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                <label htmlFor="pref-city" className="block pl-0.5 text-xs font-medium text-zinc-400">
                   City
                 </label>
                 <div className="relative">
@@ -3583,7 +3587,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-diet" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                <label htmlFor="pref-diet" className="block pl-0.5 text-xs font-medium text-zinc-400">
                   Diet
                 </label>
                 <div className="relative">
@@ -3616,7 +3620,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-address" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                <label htmlFor="pref-address" className="block pl-0.5 text-xs font-medium text-zinc-400">
                   Delivery address
                 </label>
                 <input
@@ -3630,7 +3634,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-allergens" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                <label htmlFor="pref-allergens" className="block pl-0.5 text-xs font-medium text-zinc-400">
                   Allergens
                 </label>
                 <input
@@ -3643,7 +3647,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-budget" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                <label htmlFor="pref-budget" className="block pl-0.5 text-xs font-medium text-zinc-400">
                   Default budget (₹)
                 </label>
                 <input
@@ -3658,8 +3662,8 @@ export default function App() {
             </div>
 
             <div className="rounded-xl bg-[#07070b] p-2.5 space-y-1">
-              <div className="text-[11px] font-medium text-zinc-300">Always enforced in code</div>
-              <ul className="space-y-0.5 text-[10.5px] leading-snug text-zinc-500">
+              <div className="text-xs font-medium text-zinc-300">Always enforced in code</div>
+              <ul className="space-y-0.5 text-xs leading-snug text-zinc-500">
                 <li className="flex items-baseline gap-1.5">
                   <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
                   <span>Closed restaurants and unsafe diet/allergen items blocked</span>

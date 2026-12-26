@@ -283,11 +283,15 @@ const SCHEMA_SQL = `
       role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
       content TEXT NOT NULL,
       traces_json TEXT NOT NULL DEFAULT '[]',
+      suggested_dishes_json TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL
     );
 
     ALTER TABLE chat_history
       ADD COLUMN IF NOT EXISTS thread_id TEXT REFERENCES chat_threads(id) ON DELETE CASCADE;
+
+    ALTER TABLE chat_history
+      ADD COLUMN IF NOT EXISTS suggested_dishes_json TEXT NOT NULL DEFAULT '[]';
 
     CREATE TABLE IF NOT EXISTS group_orders (
       id TEXT PRIMARY KEY,

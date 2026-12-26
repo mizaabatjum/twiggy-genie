@@ -68,6 +68,7 @@ export interface ChatHistoryEntry {
   role: 'user' | 'assistant';
   content: string;
   traces: ToolTraceEvent[];
+  suggestedDishes?: SuggestedDish[];
   createdAt: string;
 }
 
@@ -455,9 +456,10 @@ export async function getChatHistory(
         role: 'user' | 'assistant';
         content: string;
         traces_json: string;
+        suggested_dishes_json: string;
         created_at: string;
       }>(
-        `SELECT id, thread_id, role, content, traces_json, created_at
+        `SELECT id, thread_id, role, content, traces_json, suggested_dishes_json, created_at
          FROM chat_history
          WHERE user_id = $1 AND thread_id = $2
          ORDER BY created_at DESC, CASE WHEN role = 'assistant' THEN 1 ELSE 0 END DESC, id DESC
@@ -470,9 +472,10 @@ export async function getChatHistory(
         role: 'user' | 'assistant';
         content: string;
         traces_json: string;
+        suggested_dishes_json: string;
         created_at: string;
       }>(
-        `SELECT id, thread_id, role, content, traces_json, created_at
+        `SELECT id, thread_id, role, content, traces_json, suggested_dishes_json, created_at
          FROM chat_history
          WHERE user_id = $1
          ORDER BY created_at DESC, CASE WHEN role = 'assistant' THEN 1 ELSE 0 END DESC, id DESC
@@ -489,12 +492,20 @@ export async function getChatHistory(
     } catch {
       traces = [];
     }
+    let suggestedDishes: SuggestedDish[] = [];
+    try {
+      const parsed = JSON.parse(row.suggested_dishes_json ?? '[]') as unknown;
+      if (Array.isArray(parsed)) suggestedDishes = parsed as SuggestedDish[];
+    } catch {
+      suggestedDishes = [];
+    }
     return {
       id: row.id,
       threadId: row.thread_id,
       role: row.role,
       content: row.content,
       traces,
+      suggestedDishes,
       createdAt: row.created_at
     };
   });
@@ -522,14 +533,24 @@ async function appendChatMessage(
   threadId: string,
   role: 'user' | 'assistant',
   content: string,
-  traces: ToolTraceEvent[] = []
+  traces: ToolTraceEvent[] = [],
+  suggestedDishes: SuggestedDish[] = []
 ): Promise<void> {
   const id = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const now = new Date().toISOString();
   await db.execute(
-    `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, userId, threadId, role, content, JSON.stringify(traces), now]
+    `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, suggested_dishes_json, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      id,
+      userId,
+      threadId,
+      role,
+      content,
+      JSON.stringify(traces),
+      JSON.stringify(suggestedDishes),
+      now
+    ]
   );
 
   if (role === 'user') {
@@ -921,6 +942,23 @@ export async function runGenieAgent(params: {
       params.callbacks?.onDelta?.(finalReply);
     }
 
+    const lowerReply = finalReply.toLowerCase();
+    const allSuggested = Array.from(suggestedMap.values());
+    const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d[\d,]{1,6})\b/i);
+    const explicitBudget = budgetMatch ? Number(budgetMatch[1].replace(/,/g, '')) : null;
+    const budgetFiltered =
+      explicitBudget !== null && explicitBudget >= 100
+        ? allSuggested.filter((d) => d.price + 40 <= explicitBudget)
+        : allSuggested;
+    const candidatePool = budgetFiltered;
+    const mentioned = candidatePool.filter((d) =>
+      lowerReply.includes(d.dishName.toLowerCase())
+    );
+    const remaining = candidatePool.filter(
+      (d) => !lowerReply.includes(d.dishName.toLowerCase())
+    );
+    const suggestedDishes = [...mentioned, ...remaining].slice(0, 12);
+
     if (persist && activeThreadId) {
       await appendChatMessage(
         params.db,
@@ -928,7 +966,8 @@ export async function runGenieAgent(params: {
         activeThreadId,
         'assistant',
         finalReply,
-        traces
+        traces,
+        suggestedDishes
       );
       if (history.length === 0) {
         const titleThreadId = activeThreadId;
@@ -958,23 +997,6 @@ export async function runGenieAgent(params: {
         })();
       }
     }
-
-    const lowerReply = finalReply.toLowerCase();
-    const allSuggested = Array.from(suggestedMap.values());
-    const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d[\d,]{1,6})\b/i);
-    const explicitBudget = budgetMatch ? Number(budgetMatch[1].replace(/,/g, '')) : null;
-    const budgetFiltered =
-      explicitBudget !== null && explicitBudget >= 100
-        ? allSuggested.filter((d) => d.price + 40 <= explicitBudget)
-        : allSuggested;
-    const candidatePool = budgetFiltered;
-    const mentioned = candidatePool.filter((d) =>
-      lowerReply.includes(d.dishName.toLowerCase())
-    );
-    const remaining = candidatePool.filter(
-      (d) => !lowerReply.includes(d.dishName.toLowerCase())
-    );
-    const suggestedDishes = [...mentioned, ...remaining].slice(0, 12);
 
     return {
       reply: finalReply,
