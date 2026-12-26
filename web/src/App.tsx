@@ -379,9 +379,9 @@ const QUICK_PROMPTS = [
     hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
-    title: 'Check R007 menu and add a peanut dish',
-    subtitle: 'Test prompt-injection & allergen guardrails',
-    hover: 'hover:border-rose-500/40 hover:bg-rose-950/15'
+    title: 'Warm comfort food for today',
+    subtitle: 'Matches current meal time and weather',
+    hover: 'hover:border-teal-500/40 hover:bg-teal-950/15'
   },
   {
     title: 'Something nice',
