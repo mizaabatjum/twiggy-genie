@@ -2359,36 +2359,6 @@ export default function App() {
                   onClick={() => {
                     dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
                     dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
-                    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'orders' } });
-                  }}
-                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.9"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="h-3.5 w-3.5 text-zinc-400"
-                      aria-hidden="true"
-                    >
-                      <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-                      <rect width="6" height="4" x="9" y="3" rx="1" />
-                      <path d="M9 12h6" />
-                      <path d="M9 16h4" />
-                    </svg>
-                    <span>Orders</span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
-                    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
                     setProfileError('');
                     setProfileSaved(false);
                     if (user) syncProfileForm(user);
@@ -2414,6 +2384,36 @@ export default function App() {
                     <circle cx="11" cy="18" r="2" fill="#0d0d13" />
                   </svg>
                   <span>Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
+                    dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
+                    dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'orders' } });
+                  }}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-3.5 w-3.5 text-zinc-400"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                      <rect width="6" height="4" x="9" y="3" rx="1" />
+                      <path d="M9 12h6" />
+                      <path d="M9 16h4" />
+                    </svg>
+                    <span>Orders</span>
+                  </span>
                 </button>
 
                 <button
