@@ -1385,11 +1385,7 @@ export default function App() {
 
   return (
     <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
-      <header className="relative shrink-0 h-14 border-b border-zinc-800/70 bg-[#07070c]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent"
-        />
+      <header className="relative shrink-0 h-14 bg-transparent px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
         <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
           <span className="text-zinc-100">twiggy</span>
           <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
