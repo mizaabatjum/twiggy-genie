@@ -915,6 +915,8 @@ export default function App() {
   }, [supportsVoiceOutput]);
 
   useEffect(() => {
+    setQuickAddError(null);
+    setQuickAddState({});
     if (!supportsVoiceOutput) return;
     window.speechSynthesis.cancel();
     setSpeakingMsgId(null);
@@ -1170,6 +1172,8 @@ export default function App() {
     dispatchOverlay({ type: 'CLOSE_ALL' });
     setGroupOrderError('');
     setThreadsError('');
+    setQuickAddError(null);
+    setQuickAddState({});
     exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
@@ -1611,11 +1615,12 @@ export default function App() {
   };
 
   const addQuickDishToCart = async (msgId: string, dish: SuggestedDish) => {
+    const key = `${msgId}:${dish.dishId}`;
     setSideError('');
     setQuickAddError(null);
     setPreview(null);
     setHighBudgetConfirmed(false);
-    setQuickAddState((prev) => ({ ...prev, [dish.dishId]: 'adding' }));
+    setQuickAddState((prev) => ({ ...prev, [key]: 'adding' }));
     try {
       const res = await fetch('/api/cart/items', {
         method: 'POST',
@@ -1626,26 +1631,26 @@ export default function App() {
       if (!res.ok) {
         setQuickAddState((prev) => {
           const next = { ...prev };
-          delete next[dish.dishId];
+          delete next[key];
           return next;
         });
         setQuickAddError({ msgId, text: data.error || 'Could not add dish to cart.' });
         return;
       }
       setCart(data);
-      setQuickAddState((prev) => ({ ...prev, [dish.dishId]: 'added' }));
+      setQuickAddState((prev) => ({ ...prev, [key]: 'added' }));
       setTimeout(() => {
         setQuickAddState((prev) => {
-          if (prev[dish.dishId] !== 'added') return prev;
+          if (prev[key] !== 'added') return prev;
           const next = { ...prev };
-          delete next[dish.dishId];
+          delete next[key];
           return next;
         });
       }, 1600);
     } catch {
       setQuickAddState((prev) => {
         const next = { ...prev };
-        delete next[dish.dishId];
+        delete next[key];
         return next;
       });
       setQuickAddError({ msgId, text: 'Network error while adding dish.' });
@@ -2626,7 +2631,7 @@ export default function App() {
                                 <div className="space-y-2 pt-1">
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     {pickDiverseDishes(m.suggestedDishes, 4).map((dish) => {
-                                      const addStatus = quickAddState[dish.dishId];
+                                      const addStatus = quickAddState[`${m.id}:${dish.dishId}`];
                                       const dietDotClass =
                                         dish.vegType === 'veg'
                                           ? 'bg-emerald-400'
