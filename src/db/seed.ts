@@ -130,7 +130,7 @@ export async function seedDatabase(
           'user_demo',
           'demo@twiggy.local',
           hashPassword('twiggy123'),
-          'Mujtaba Azim',
+          'Demo',
           'Bengaluru',
           'Indiranagar 100ft Rd, Bengaluru',
           blr.lat,

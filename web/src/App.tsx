@@ -2322,7 +2322,7 @@ export default function App() {
 
       {preferencesModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPreferencesModalOpen(false)}
         >
           <form
@@ -2331,100 +2331,156 @@ export default function App() {
             aria-label="Preferences"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="w-full max-w-lg rounded-3xl border border-zinc-800/90 bg-[#0d0d13] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_60px_-12px_rgba(0,0,0,0.85)] p-6 space-y-5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Safety rules enforced deterministically on every cart and order.
-                </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-300">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                    <circle cx="9" cy="6" r="2" fill="#0d0d13" />
+                    <circle cx="15" cy="12" r="2" fill="#0d0d13" />
+                    <circle cx="11" cy="18" r="2" fill="#0d0d13" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold tracking-tight text-zinc-50">
+                    Preferences
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                    Safety rules enforced in code on every menu search, cart, and order.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(false)}
                 aria-label="Close preferences"
-                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
+                className="h-9 w-9 shrink-0 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors cursor-pointer flex items-center justify-center text-lg leading-none"
               >
                 ×
               </button>
             </div>
 
             {profileError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
                 {profileError}
               </div>
             )}
             {profileSaved && (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
-                Preferences saved.
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="m9 12 2 2 4-4" />
+                  <circle cx="12" cy="12" r="9" />
+                </svg>
+                <span>Preferences saved and active.</span>
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">City</label>
-              <select
-                value={profileCity}
-                onChange={(e) => setProfileCity(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+            <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-zinc-300">City</label>
+                  <select
+                    value={profileCity}
+                    onChange={(e) => setProfileCity(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-zinc-300">Diet</label>
+                  <select
+                    value={profileDiet}
+                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                  >
+                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DIET_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-zinc-300">
+                  Allergens to block
+                </label>
+                <input
+                  value={profileAllergens}
+                  onChange={(e) => setProfileAllergens(e.target.value)}
+                  placeholder="peanut, egg, dairy"
+                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                />
+                <p className="text-[11px] text-zinc-500">
+                  Comma-separated. Excluded across menus, carts, and group orders.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-zinc-300">Default budget</label>
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-zinc-500"
+                  >
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={profileBudget}
+                    onChange={(e) => setProfileBudget(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] pl-7 pr-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none transition-colors"
+                  />
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Orders over ₹2,000 always require explicit double confirmation.
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Diet</label>
-              <select
-                value={profileDiet}
-                onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                  <option key={d} value={d}>
-                    {DIET_LABELS[d]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
-              <input
-                value={profileAllergens}
-                onChange={(e) => setProfileAllergens(e.target.value)}
-                placeholder="peanut, egg, dairy"
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Default budget (₹)</label>
-              <input
-                type="number"
-                min="1"
-                value={profileBudget}
-                onChange={(e) => setProfileBudget(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <button
-                type="submit"
-                className="flex-1 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-              >
-                Save preferences
-              </button>
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(false)}
-                className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
+                className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 hover:text-zinc-100 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
               >
-                Close
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-500/20"
+              >
+                Save preferences
               </button>
             </div>
           </form>
@@ -2548,7 +2604,7 @@ export default function App() {
 
       {accountModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setAccountModalOpen(false)}
         >
           <div
@@ -2556,24 +2612,43 @@ export default function App() {
             aria-modal="true"
             aria-label="Manage account"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="w-full max-w-lg rounded-3xl border border-zinc-800/90 bg-[#0d0d13] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_60px_-12px_rgba(0,0,0,0.85)] p-6 space-y-5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-50">Manage account</h3>
-                <p className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">{user.email}</p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-zinc-800/70 border border-zinc-700/60 flex items-center justify-center text-zinc-200">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold tracking-tight text-zinc-50">
+                    Manage account
+                  </h3>
+                  <p className="text-xs font-mono text-zinc-400 mt-0.5 truncate">{user.email}</p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setAccountModalOpen(false)}
                 aria-label="Close account modal"
-                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
+                className="h-9 w-9 shrink-0 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors cursor-pointer flex items-center justify-center text-lg leading-none"
               >
                 ×
               </button>
             </div>
 
-            <div className="flex gap-1.5 rounded-xl bg-[#07070b] p-1">
+            <div className="flex gap-1 rounded-2xl bg-[#07070b] p-1">
               {(['email', 'password', 'delete'] as const).map((tab) => (
                 <button
                   key={tab}
@@ -2585,117 +2660,195 @@ export default function App() {
                     setAccountError('');
                     setAccountSuccess('');
                   }}
-                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 h-9 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                     accountModalTab === tab
                       ? tab === 'delete'
-                        ? 'bg-rose-950/45 text-rose-200 border border-rose-500/35'
-                        : 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30'
+                        ? 'bg-rose-950/50 text-rose-200 border border-rose-500/35 shadow-sm'
+                        : 'bg-[#14141b] text-zinc-100 border border-zinc-700/70 shadow-sm'
                       : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
                   }`}
                 >
-                  {tab === 'email' ? 'Email' : tab === 'password' ? 'Password' : 'Delete'}
+                  {tab === 'email' ? 'Email' : tab === 'password' ? 'Password' : 'Delete account'}
                 </button>
               ))}
             </div>
 
             {accountError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
                 {accountError}
               </div>
             )}
             {accountSuccess && (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
-                {accountSuccess}
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="m9 12 2 2 4-4" />
+                  <circle cx="12" cy="12" r="9" />
+                </svg>
+                <span>{accountSuccess}</span>
               </div>
             )}
 
             {accountModalTab === 'email' && (
-              <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">New email</label>
-                  <input
-                    type="email"
-                    required
-                    value={accountNewEmail}
-                    onChange={(e) => setAccountNewEmail(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  />
+              <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-4">
+                <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-300">New email</label>
+                    <input
+                      type="email"
+                      required
+                      value={accountNewEmail}
+                      onChange={(e) => setAccountNewEmail(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-300">
+                      Current password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={accountCurrentPassword}
+                      onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                    />
+                    <p className="text-[11px] text-zinc-500">
+                      Required to verify ownership before changing your login email.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Current password</label>
-                  <input
-                    type="password"
-                    required
-                    value={accountCurrentPassword}
-                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  />
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAccountModalOpen(false)}
+                    className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={accountBusy}
+                    className="h-10 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-500/20"
+                  >
+                    {accountBusy ? 'Updating...' : 'Update email'}
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  disabled={accountBusy}
-                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  {accountBusy ? 'Updating...' : 'Update email'}
-                </button>
               </form>
             )}
 
             {accountModalTab === 'password' && (
-              <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Current password</label>
-                  <input
-                    type="password"
-                    required
-                    value={accountCurrentPassword}
-                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  />
+              <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
+                <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-300">
+                      Current password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={accountCurrentPassword}
+                      onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-300">New password</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={accountNewPassword}
+                      onChange={(e) => setAccountNewPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                    />
+                    <p className="text-[11px] text-zinc-500">
+                      Updating your password signs out all other active sessions automatically.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">New password (min 6 characters)</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={accountNewPassword}
-                    onChange={(e) => setAccountNewPassword(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  />
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAccountModalOpen(false)}
+                    className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={accountBusy}
+                    className="h-10 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-500/20"
+                  >
+                    {accountBusy ? 'Updating...' : 'Update password'}
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  disabled={accountBusy}
-                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  {accountBusy ? 'Updating...' : 'Update password'}
-                </button>
               </form>
             )}
 
             {accountModalTab === 'delete' && (
-              <form onSubmit={(e) => void handleDeleteAccount(e)} className="space-y-3">
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Deleting your account permanently removes your profile, sessions, cart, orders, and chat history.
-                </p>
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Confirm with current password</label>
-                  <input
-                    type="password"
-                    required
-                    value={accountCurrentPassword}
-                    onChange={(e) => setAccountCurrentPassword(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-rose-500/70 focus:outline-none"
-                  />
+              <form onSubmit={(e) => void handleDeleteAccount(e)} className="space-y-4">
+                <div className="rounded-2xl border border-rose-500/25 bg-rose-950/15 p-4 space-y-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-4 w-4 text-rose-400 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                      <line x1="12" y1="9" x2="12" y2="13" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-semibold text-rose-200">Permanent action</div>
+                      <p className="text-[11px] text-rose-200/75 leading-relaxed">
+                        This permanently deletes your profile, active sessions, cart, orders, group orders, and chat history. It cannot be undone.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-rose-200/90">
+                      Confirm with current password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={accountCurrentPassword}
+                      onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-rose-500/30 bg-[#07070b] px-3 text-sm text-zinc-100 focus:border-rose-400 focus:outline-none transition-colors"
+                    />
+                  </div>
                 </div>
-                <button
-                  type="submit"
-                  disabled={accountBusy}
-                  className="w-full h-10 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  {accountBusy ? 'Deleting...' : 'Delete account permanently'}
-                </button>
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAccountModalOpen(false)}
+                    className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={accountBusy}
+                    className="h-10 px-5 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    {accountBusy ? 'Deleting...' : 'Delete permanently'}
+                  </button>
+                </div>
               </form>
             )}
           </div>
