@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg';
-type RailTab = 'orders' | 'settings';
 
 interface User {
   id: string;
@@ -498,8 +497,8 @@ export default function App() {
   const [profileError, setProfileError] = useState('');
   const [profileSaved, setProfileSaved] = useState(false);
 
-  const [railTab, setRailTab] = useState<RailTab>('orders');
   const [railOpen, setRailOpen] = useState<boolean>(false);
+  const [preferencesModalOpen, setPreferencesModalOpen] = useState<boolean>(false);
 
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
@@ -620,7 +619,6 @@ export default function App() {
       const urlGroup = new URLSearchParams(window.location.search).get('group');
       if (urlGroup) {
         setJoinCode(urlGroup);
-        setRailTab('orders');
         setRailOpen(true);
       }
     } catch {
@@ -651,17 +649,18 @@ export default function App() {
   }, [messages, streaming]);
 
   useEffect(() => {
-    if (!openPickerMsgId && !accountMenuOpen && !accountModalOpen) return;
+    if (!openPickerMsgId && !accountMenuOpen && !accountModalOpen && !preferencesModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenPickerMsgId(null);
         setAccountMenuOpen(false);
         setAccountModalOpen(false);
+        setPreferencesModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPickerMsgId, accountMenuOpen, accountModalOpen]);
+  }, [openPickerMsgId, accountMenuOpen, accountModalOpen, preferencesModalOpen]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -844,6 +843,7 @@ export default function App() {
   const logout = async () => {
     setAccountMenuOpen(false);
     setAccountModalOpen(false);
+    setPreferencesModalOpen(false);
     exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
@@ -1114,7 +1114,6 @@ export default function App() {
       }
     }
 
-    setRailTab('orders');
     setRailOpen(true);
     setSelectedDishIds([]);
     setPickerStatus(`Added ${added} ${added === 1 ? 'dish' : 'dishes'} to your cart.`);
@@ -1231,7 +1230,7 @@ export default function App() {
       });
       const data = (await res.json()) as { user?: User; error?: string };
       if (!res.ok || !data.user) {
-        setProfileError(data.error || 'Could not save settings.');
+        setProfileError(data.error || 'Could not save preferences.');
         return;
       }
       setUser(data.user);
@@ -1239,7 +1238,7 @@ export default function App() {
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 2000);
     } catch {
-      setProfileError('Could not reach server to save settings.');
+      setProfileError('Could not reach server to save preferences.');
     }
   };
 
@@ -1564,8 +1563,6 @@ export default function App() {
     );
   }
 
-  const railBadgeCount = (cart?.itemCount ?? 0) + orders.filter((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED').length;
-
   return (
     <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
       <header className="relative shrink-0 h-14 bg-transparent px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
@@ -1634,8 +1631,9 @@ export default function App() {
                 onClick={() => {
                   setAccountMenuOpen(false);
                   setProfileError('');
-                  setRailTab('settings');
-                  setRailOpen(true);
+                  setProfileSaved(false);
+                  if (user) syncProfileForm(user);
+                  setPreferencesModalOpen(true);
                 }}
                 className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
               >
@@ -1652,7 +1650,7 @@ export default function App() {
                   <circle cx="12" cy="12" r="3" />
                   <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
                 </svg>
-                <span>Settings & safety rules</span>
+                <span>Preferences</span>
               </button>
 
               <button
@@ -1970,42 +1968,12 @@ export default function App() {
             railOpen ? 'flex' : 'hidden'
           } lg:flex fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none`}
         >
-              <div className="shrink-0 h-12 px-3 pt-2 flex items-center gap-1.5 bg-[#09090d]">
-                <button
-                  type="button"
-                  onClick={() => setRailTab('orders')}
-                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                    railTab === 'orders'
-                      ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60 border border-transparent'
-                  }`}
-                >
-                  <span>Orders</span>
-                  {railBadgeCount > 0 && (
-                    <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums leading-none">
-                      {railBadgeCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileError('');
-                    setRailTab('settings');
-                  }}
-                  className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                    railTab === 'settings'
-                      ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60 border border-transparent'
-                  }`}
-                >
-                  <span>Settings</span>
-                </button>
+              <div className="lg:hidden shrink-0 h-12 px-3 pt-2 flex items-center justify-end bg-[#09090d]">
                 <button
                   type="button"
                   onClick={() => setRailOpen(false)}
                   aria-label="Close side panel"
-                  className="lg:hidden h-10 w-10 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
+                  className="h-10 w-10 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
                 >
                   ×
                 </button>
@@ -2018,7 +1986,6 @@ export default function App() {
               </div>
             )}
 
-            {railTab === 'orders' ? (
               <div className="p-3 space-y-3">
                 <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
                   <div className="flex items-center justify-between mb-3">
@@ -2349,93 +2316,120 @@ export default function App() {
                   )}
                 </section>
               </div>
-            ) : (
-              <form onSubmit={saveProfile} className="px-5 py-5 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-zinc-100">Settings & Safety Rules</h3>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Enforced deterministically on every cart and order.
-                  </p>
-                </div>
-
-                {profileError && (
-                  <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-                    {profileError}
-                  </div>
-                )}
-                {profileSaved && (
-                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
-                    Settings saved.
-                  </div>
-                )}
-
-                <div className="rounded-xl border border-zinc-800/70 bg-[#0d0d12] px-3 py-2.5 text-xs">
-                  <div className="text-zinc-500">Signed in as</div>
-                  <div className="mt-0.5 font-mono text-zinc-200 truncate">{user.email}</div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">City</label>
-                  <select
-                    value={profileCity}
-                    onChange={(e) => setProfileCity(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Diet</label>
-                  <select
-                    value={profileDiet}
-                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                  >
-                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                      <option key={d} value={d}>
-                        {DIET_LABELS[d]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
-                  <input
-                    value={profileAllergens}
-                    onChange={(e) => setProfileAllergens(e.target.value)}
-                    placeholder="peanut, egg, dairy"
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs text-zinc-400">Default budget (₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={profileBudget}
-                    onChange={(e) => setProfileBudget(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  Save settings
-                </button>
-              </form>
-            )}
               </div>
             </aside>
       </div>
+
+      {preferencesModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreferencesModalOpen(false)}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Preferences"
+            onSubmit={saveProfile}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Safety rules enforced deterministically on every cart and order.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreferencesModalOpen(false)}
+                aria-label="Close preferences"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
+              >
+                ×
+              </button>
+            </div>
+
+            {profileError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                {profileError}
+              </div>
+            )}
+            {profileSaved && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300">
+                Preferences saved.
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">City</label>
+              <select
+                value={profileCity}
+                onChange={(e) => setProfileCity(e.target.value)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+              >
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Diet</label>
+              <select
+                value={profileDiet}
+                onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+              >
+                {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                  <option key={d} value={d}>
+                    {DIET_LABELS[d]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
+              <input
+                value={profileAllergens}
+                onChange={(e) => setProfileAllergens(e.target.value)}
+                placeholder="peanut, egg, dairy"
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+              <input
+                type="number"
+                min="1"
+                value={profileBudget}
+                onChange={(e) => setProfileBudget(e.target.value)}
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                className="flex-1 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Save preferences
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreferencesModalOpen(false)}
+                className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {openPickerMsgId && (
         <div
