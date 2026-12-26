@@ -743,9 +743,41 @@ export default function App() {
     setAccountCurrentPassword('');
     setAccountNewEmail(user?.email ?? '');
     setAccountNewPassword('');
+    setProfileName(user?.name ?? '');
     setAccountError('');
     setAccountSuccess('');
     setAccountModalOpen(true);
+  };
+
+  const handleUpdateDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = profileName.trim();
+    if (!trimmed) {
+      setAccountError('Display name cannot be empty.');
+      return;
+    }
+    setAccountError('');
+    setAccountSuccess('');
+    setAccountBusy(true);
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({ name: trimmed })
+      });
+      const data = (await res.json()) as { user?: User; error?: string };
+      if (!res.ok || !data.user) {
+        setAccountError(data.error || 'Could not update display name.');
+        return;
+      }
+      setUser(data.user);
+      setProfileName(data.user.name);
+      setAccountSuccess('Display name updated.');
+    } catch {
+      setAccountError('Network error while updating display name.');
+    } finally {
+      setAccountBusy(false);
+    }
   };
 
   const handleChangeEmail = async (e: React.FormEvent) => {
@@ -1223,7 +1255,6 @@ export default function App() {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify({
-          name: profileName.trim(),
           address: profileAddress.trim(),
           city: profileCity,
           diet: profileDiet,
@@ -2367,17 +2398,6 @@ export default function App() {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Display name</label>
-              <input
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-                required
-                placeholder="Your name"
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-              />
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="block text-xs text-zinc-400">City</label>
@@ -2669,7 +2689,7 @@ export default function App() {
                       : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
                   }`}
                 >
-                  {tab === 'email' ? 'Email' : tab === 'password' ? 'Password' : 'Delete account'}
+                  {tab === 'email' ? 'Profile' : tab === 'password' ? 'Password' : 'Delete account'}
                 </button>
               ))}
             </div>
@@ -2699,54 +2719,78 @@ export default function App() {
             )}
 
             {accountModalTab === 'email' && (
-              <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-4">
-                <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Change the email address used to sign in. Your cart, orders, and preferences stay intact.
-                  </p>
+              <div className="space-y-3">
+                <form onSubmit={(e) => void handleUpdateDisplayName(e)} className="rounded-2xl bg-[#07070b] p-4 space-y-3">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-zinc-300">New email</label>
-                    <input
-                      type="email"
-                      required
-                      value={accountNewEmail}
-                      onChange={(e) => setAccountNewEmail(e.target.value)}
-                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
-                    />
+                    <label className="block text-xs font-medium text-zinc-300">Display name</label>
+                    <div className="flex gap-2">
+                      <input
+                        value={profileName}
+                        onChange={(e) => setProfileName(e.target.value)}
+                        required
+                        placeholder="Your name"
+                        className="min-w-0 flex-1 h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                      />
+                      <button
+                        type="submit"
+                        disabled={accountBusy}
+                        className="h-10 px-4 shrink-0 rounded-full border border-zinc-700 bg-[#14141b] hover:border-zinc-600 hover:text-zinc-50 disabled:opacity-50 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-zinc-300">
-                      Current password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={accountCurrentPassword}
-                      onChange={(e) => setAccountCurrentPassword(e.target.value)}
-                      className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
-                    />
-                    <p className="text-[11px] text-zinc-500">
-                      Required to verify ownership before changing your login email.
+                </form>
+
+                <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-4">
+                  <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Change the email address used to sign in. Your cart, orders, and preferences stay intact.
                     </p>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-300">New email</label>
+                      <input
+                        type="email"
+                        required
+                        value={accountNewEmail}
+                        onChange={(e) => setAccountNewEmail(e.target.value)}
+                        className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-300">
+                        Current password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={accountCurrentPassword}
+                        onChange={(e) => setAccountCurrentPassword(e.target.value)}
+                        className="w-full h-10 rounded-xl border border-zinc-800 bg-[#0d0d13] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none transition-colors"
+                      />
+                      <p className="text-[11px] text-zinc-500">
+                        Required to verify ownership before changing your login email.
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setAccountModalOpen(false)}
-                    className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={accountBusy}
-                    className="h-10 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-500/20"
-                  >
-                    {accountBusy ? 'Updating...' : 'Update email'}
-                  </button>
-                </div>
-              </form>
+                  <div className="flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setAccountModalOpen(false)}
+                      className="h-10 px-4 rounded-full border border-zinc-800 bg-[#14141b] hover:border-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={accountBusy}
+                      className="h-10 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-emerald-500/20"
+                    >
+                      {accountBusy ? 'Updating...' : 'Update email'}
+                    </button>
+                  </div>
+                </form>
+              </div>
             )}
 
             {accountModalTab === 'password' && (
