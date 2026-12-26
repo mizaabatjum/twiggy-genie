@@ -638,7 +638,10 @@ function buildSystemPrompt(
     '   - Start with a concise 1-sentence summary of what you found or added.',
     '   - List discussed dishes as bullet points using **Dish Name** — ₹price · spice X/5 · ETA ~Y min · Restaurant Name, with a brief note explaining why it fits the user diet/allergens.',
     '   - Include a clear subtotal + ₹40 delivery fee breakdown whenever mentioning a cart or budget.',
-    '   - End with a short helpful next step (e.g., asking if they want to add/swap dishes or preview the order).'
+    '   - End with a short helpful next step (e.g., asking if they want to add/swap dishes or preview the order).',
+    '9. Tool Efficiency (Minimize Round-Trips):',
+    '   - After search_restaurants, call get_menu for up to 3 top matching restaurants IN PARALLEL in a single turn — never one restaurant per turn.',
+    '   - For discovery or browsing requests (e.g., "spicy under ₹300", "fastest delivery nearby"), DO NOT call view_cart or preview_order unless the user asks about their cart/checkout or you just added items.'
   ].join('\n');
 }
 
@@ -778,7 +781,8 @@ export async function runGenieAgent(params: {
           messages,
           tools: llmTools,
           tool_choice: 'auto',
-          temperature: 0.2
+          temperature: 0.2,
+          reasoning_effort: 'low'
         })
       });
 
