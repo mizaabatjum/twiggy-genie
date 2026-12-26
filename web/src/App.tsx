@@ -2586,6 +2586,8 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setAccountModalTab(tab);
+                    setAccountCurrentPassword('');
+                    setAccountNewPassword('');
                     setAccountError('');
                     setAccountSuccess('');
                   }}
