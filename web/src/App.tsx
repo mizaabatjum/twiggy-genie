@@ -256,21 +256,27 @@ function MarkdownMessage({ content }: { content: string }) {
   const flushList = () => {
     if (listItems.length === 0) return;
     const ordered = listItems[0].ordered;
-    const items = listItems.map((item, idx) => (
-      <li key={idx} className="leading-6 text-zinc-200 pl-1">
-        {renderInlineMarkdown(item.text)}
-      </li>
-    ));
+    const items = listItems.map((item, idx) =>
+      ordered ? (
+        <li key={idx} className="leading-6 text-zinc-200 pl-1">
+          {renderInlineMarkdown(item.text)}
+        </li>
+      ) : (
+        <li key={idx} className="flex items-baseline gap-2.5 leading-6 text-zinc-200">
+          <span aria-hidden="true" className="text-zinc-500 select-none shrink-0">
+            –
+          </span>
+          <span className="min-w-0 flex-1">{renderInlineMarkdown(item.text)}</span>
+        </li>
+      )
+    );
     blocks.push(
       ordered ? (
         <ol key={blockKey++} className="list-decimal list-outside pl-5 space-y-1.5 text-sm">
           {items}
         </ol>
       ) : (
-        <ul
-          key={blockKey++}
-          className="list-disc list-outside pl-5 space-y-1.5 text-sm marker:text-zinc-500"
-        >
+        <ul key={blockKey++} className="list-none pl-0 space-y-1.5 text-sm">
           {items}
         </ul>
       )
@@ -1425,7 +1431,7 @@ export default function App() {
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
               title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
-              className="relative h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+              className="h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -1441,9 +1447,6 @@ export default function App() {
                 <path d="M15 3v18" />
                 {railOpen ? <path d="m10 9 3 3-3 3" /> : <path d="m11 15-3-3 3-3" />}
               </svg>
-              {!railOpen && railBadgeCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050507]" />
-              )}
             </button>
           </div>
 
