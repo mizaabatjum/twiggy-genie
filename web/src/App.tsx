@@ -95,6 +95,21 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: new () => SpeechRecognitionInstance;
+  webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+}
+
+function isToolTrace(value: Record<string, unknown>): value is Record<string, unknown> & ToolTrace {
+  return (
+    typeof value.id === 'string' &&
+    typeof value.tool === 'string' &&
+    typeof value.resultPreview === 'string' &&
+    typeof value.isError === 'boolean' &&
+    typeof value.durationMs === 'number'
+  );
+}
+
 const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const DIET_LABELS: Record<Diet, string> = {
@@ -154,6 +169,7 @@ export default function App() {
   } | null>(null);
   const [highBudgetConfirmed, setHighBudgetConfirmed] = useState(false);
   const [sideError, setSideError] = useState('');
+  const [profileError, setProfileError] = useState('');
   const [showProfile, setShowProfile] = useState(false);
   const [showRail, setShowRail] = useState(false);
   const [profileCity, setProfileCity] = useState('Bengaluru');
@@ -166,12 +182,10 @@ export default function App() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const speechWin = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionInstance;
-    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-  };
+  const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition);
   const supportsVoiceOutput = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -189,48 +203,55 @@ export default function App() {
 
   const refreshCartAndOrders = async (t = token) => {
     if (!t) return;
-    const [cRes, oRes, gRes] = await Promise.all([
-      fetch('/api/cart', { headers: authHeaders(t) }),
-      fetch('/api/orders', { headers: authHeaders(t) }),
-      fetch('/api/group-orders', { headers: authHeaders(t) })
-    ]);
-    let hasActivity = false;
-    if (cRes.ok) {
-      const nextCart = (await cRes.json()) as CartSummary;
-      setCart(nextCart);
-      if (nextCart.itemCount > 0) hasActivity = true;
+    try {
+      const [cRes, oRes, gRes] = await Promise.all([
+        fetch('/api/cart', { headers: authHeaders(t) }),
+        fetch('/api/orders', { headers: authHeaders(t) }),
+        fetch('/api/group-orders', { headers: authHeaders(t) })
+      ]);
+      if (!cRes.ok || !oRes.ok || !gRes.ok) {
+        setSideError('Failed to refresh cart or orders.');
+      }
+      let hasActivity = false;
+      if (cRes.ok) {
+        const nextCart = (await cRes.json()) as CartSummary;
+        setCart(nextCart);
+        if (nextCart.itemCount > 0) hasActivity = true;
+      }
+      if (oRes.ok) {
+        const oData = (await oRes.json()) as { orders?: OrderRecord[] };
+        const nextOrders = oData.orders ?? [];
+        setOrders(nextOrders);
+        if (nextOrders.length > 0) hasActivity = true;
+      }
+      if (gRes.ok) {
+        const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
+        const nextGroups = gData.groupOrders ?? [];
+        setGroupOrders(nextGroups);
+        if (nextGroups.length > 0) hasActivity = true;
+      }
+      if (hasActivity) setShowRail(true);
+    } catch {
+      setSideError('Network error while refreshing cart or orders.');
     }
-    if (oRes.ok) {
-      const oData = (await oRes.json()) as { orders?: OrderRecord[] };
-      const nextOrders = oData.orders ?? [];
-      setOrders(nextOrders);
-      if (nextOrders.length > 0) hasActivity = true;
-    }
-    if (gRes.ok) {
-      const gData = (await gRes.json()) as { groupOrders?: GroupOrderView[] };
-      const nextGroups = gData.groupOrders ?? [];
-      setGroupOrders(nextGroups);
-      if (nextGroups.length > 0) hasActivity = true;
-    }
-    if (hasActivity) setShowRail(true);
   };
 
   const loadWorkspace = async (t: string) => {
     try {
-      const [pRes, cRes, oRes, hRes, ctxRes, gRes] = await Promise.all([
-        fetch('/api/profile', { headers: authHeaders(t) }),
-        fetch('/api/cart', { headers: authHeaders(t) }),
-        fetch('/api/orders', { headers: authHeaders(t) }),
-        fetch('/api/chat/history', { headers: authHeaders(t) }),
-        fetch('/api/suggestions/context', { headers: authHeaders(t) }),
-        fetch('/api/group-orders', { headers: authHeaders(t) })
-      ]);
+      const pRes = await fetch('/api/profile', { headers: authHeaders(t) });
       if (!pRes.ok) {
         localStorage.removeItem('twiggy_token');
         setToken(null);
         setUser(null);
         return;
       }
+      const [cRes, oRes, hRes, ctxRes, gRes] = await Promise.all([
+        fetch('/api/cart', { headers: authHeaders(t) }),
+        fetch('/api/orders', { headers: authHeaders(t) }),
+        fetch('/api/chat/history', { headers: authHeaders(t) }),
+        fetch('/api/suggestions/context', { headers: authHeaders(t) }),
+        fetch('/api/group-orders', { headers: authHeaders(t) })
+      ]);
       const pData = (await pRes.json()) as { user: User };
       setUser(pData.user);
       syncProfileForm(pData.user);
@@ -377,11 +398,16 @@ export default function App() {
     };
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
 
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    let receivedPartial = false;
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ message: trimmed })
+        body: JSON.stringify({ message: trimmed }),
+        signal: controller.signal
       });
 
       if (!res.ok || !res.body) {
@@ -409,15 +435,22 @@ export default function App() {
           const dataLine = block.split('\n').find((l) => l.startsWith('data: '));
           if (!eventLine || !dataLine) continue;
           const eventName = eventLine.slice(7).trim();
-          const payload = JSON.parse(dataLine.slice(6)) as Record<string, unknown>;
+          let payload: Record<string, unknown>;
+          try {
+            const parsed = JSON.parse(dataLine.slice(6)) as unknown;
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+            payload = parsed as Record<string, unknown>;
+          } catch {
+            continue;
+          }
 
-          if (eventName === 'trace') {
-            const trace = payload as unknown as ToolTrace;
+          if (eventName === 'trace' && isToolTrace(payload)) {
             setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, traces: [...m.traces, trace] } : m))
+              prev.map((m) => (m.id === assistantId ? { ...m, traces: [...m.traces, payload] } : m))
             );
           } else if (eventName === 'token') {
             const delta = String(payload.text ?? '');
+            if (delta) receivedPartial = true;
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
@@ -430,17 +463,29 @@ export default function App() {
         }
       }
       await refreshCartAndOrders();
-    } catch {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantId
-            ? { ...m, content: 'Failed to stream response from Genie.', isError: true }
-            : m
-        )
-      );
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === 'AbortError';
+      if (!receivedPartial) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: aborted ? 'Stopped.' : 'Failed to stream response from Genie.',
+                  isError: !aborted
+                }
+              : m
+          )
+        );
+      }
     } finally {
+      chatAbortRef.current = null;
       setStreaming(false);
     }
+  };
+
+  const stopStreaming = () => {
+    chatAbortRef.current?.abort();
   };
 
   const updateCartItem = async (dishId: string, nextQty: number) => {
@@ -519,27 +564,32 @@ export default function App() {
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSideError('');
-    const res = await fetch('/api/profile', {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        city: profileCity,
-        diet: profileDiet,
-        allergens: profileAllergens
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        budget: Number(profileBudget) || 500
-      })
-    });
-    const data = (await res.json()) as { user?: User; error?: string };
-    if (!res.ok || !data.user) {
-      setSideError(data.error || 'Could not save profile.');
-      return;
+    setProfileError('');
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          city: profileCity,
+          diet: profileDiet,
+          allergens: profileAllergens
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          budget: Number(profileBudget) || 500
+        })
+      });
+      const data = (await res.json()) as { user?: User; error?: string };
+      if (!res.ok || !data.user) {
+        setProfileError(data.error || 'Could not save profile.');
+        return;
+      }
+      setUser(data.user);
+      setPreview(null);
+      setShowProfile(false);
+    } catch {
+      setProfileError('Could not reach server to save profile.');
     }
-    setUser(data.user);
-    setPreview(null);
-    setShowProfile(false);
   };
 
   const clearConversation = async () => {
@@ -615,6 +665,24 @@ export default function App() {
     }
     setGroupOrders((prev) => (prev.some((g) => g.inviteCode === data.inviteCode) ? prev : [data, ...prev]));
     setJoinCode('');
+  };
+
+  const closeGroupOrderByHost = async (inviteCode: string) => {
+    setSideError('');
+    try {
+      const res = await fetch(`/api/group-orders/${encodeURIComponent(inviteCode)}/close`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = (await res.json()) as GroupOrderView & { error?: string };
+      if (!res.ok) {
+        setSideError(data.error || 'Could not close group order.');
+        return;
+      }
+      await refreshCartAndOrders();
+    } catch {
+      setSideError('Network error while closing group order.');
+    }
   };
 
   const copyInviteLink = async (inviteCode: string) => {
@@ -977,26 +1045,37 @@ export default function App() {
                   </svg>
                 </button>
               )}
-              <button
-                type="submit"
-                disabled={streaming || !input.trim()}
-                aria-label="Send message"
-                className="h-9 w-9 shrink-0 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
-                  aria-hidden="true"
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={stopStreaming}
+                  aria-label="Stop response"
+                  className="h-9 w-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <path d="M12 19V5" />
-                  <path d="m5 12 7-7 7 7" />
-                </svg>
-              </button>
+                  <span className="h-2.5 w-2.5 rounded-sm bg-zinc-100" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  aria-label="Send message"
+                  className="h-9 w-9 shrink-0 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19V5" />
+                    <path d="m5 12 7-7 7 7" />
+                  </svg>
+                </button>
+              )}
             </form>
             <p className="max-w-[720px] mx-auto mt-2 text-center text-[11px] text-zinc-600">
               Guardrails enforced in code before every order.
@@ -1238,22 +1317,44 @@ export default function App() {
               ) : (
                 <div className="divide-y divide-zinc-800/60">
                   {groupOrders.map((g) => (
-                    <div key={g.id} className="py-2.5 first:pt-0 space-y-1">
-                      <div className="flex items-center justify-between text-xs">
+                    <div key={g.id} className="py-2.5 first:pt-0 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
                         <span className="font-medium text-zinc-100 truncate">
                           {g.restaurantName}
                         </span>
-                        <span className="tabular-nums text-zinc-400">{g.itemCount} items</span>
+                        <span className="tabular-nums text-zinc-400 shrink-0">
+                          {g.status} · {g.itemCount} items
+                        </span>
                       </div>
+                      {g.items.length > 0 && (
+                        <ul className="space-y-0.5 text-[11px] text-zinc-400">
+                          {g.items.map((item) => (
+                            <li key={`${item.participantName}-${item.dishId}`} className="truncate">
+                              {item.participantName}: {item.quantity}x {item.dishName}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
                         <span className="truncate">{g.inviteCode}</span>
-                        <button
-                          type="button"
-                          onClick={() => void copyInviteLink(g.inviteCode)}
-                          className="text-emerald-400 hover:text-emerald-300 cursor-pointer shrink-0"
-                        >
-                          {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void copyInviteLink(g.inviteCode)}
+                            className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                          >
+                            {copiedCode === g.inviteCode ? 'Copied' : 'Copy link'}
+                          </button>
+                          {g.status === 'OPEN' && g.hostUserId === user.id && (
+                            <button
+                              type="button"
+                              onClick={() => void closeGroupOrderByHost(g.inviteCode)}
+                              className="text-red-400 hover:text-red-300 cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1283,13 +1384,21 @@ export default function App() {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowProfile(false)}
+                onClick={() => {
+                  setProfileError('');
+                  setShowProfile(false);
+                }}
                 aria-label="Close profile dialog"
                 className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 cursor-pointer"
               >
                 ×
               </button>
             </div>
+            {profileError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                {profileError}
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="block text-xs text-zinc-400">City</label>
               <select
