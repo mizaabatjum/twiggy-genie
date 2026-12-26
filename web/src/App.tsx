@@ -1923,10 +1923,6 @@ export default function App() {
           </button>
         </div>
 
-        <div className="px-4 pb-1.5 shrink-0 flex items-center">
-          <span className="text-[11px] font-medium text-zinc-500">Threads</span>
-        </div>
-
         {threadsError && (
           <div className="mx-3 mb-2 shrink-0 rounded-xl border border-red-500/30 bg-red-950/25 px-3 py-2 text-[11px] text-red-200">
             {threadsError}
