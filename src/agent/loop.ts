@@ -40,10 +40,6 @@ export function resolveLlmConfig(): ResolvedLlmConfig | null {
   };
 }
 
-export function resolveFallbackLlmConfig(_primary: ResolvedLlmConfig): ResolvedLlmConfig | null {
-  return null;
-}
-
 export type ChatThreadStatus = 'active' | 'archived';
 
 export interface ChatThread {

@@ -7,7 +7,7 @@ export type ActiveModal =
   | null;
 
 export type ActiveDrawer = 'cart' | 'leftRail' | null;
-export type ActiveMenu = 'account' | 'threads' | null;
+export type ActiveMenu = 'account' | null;
 
 export interface OverlayState {
   modal: ActiveModal;

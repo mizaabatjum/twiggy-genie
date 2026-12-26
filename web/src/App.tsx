@@ -680,7 +680,6 @@ export default function App() {
   const accountModalOpen = overlay.modal?.kind === 'account';
   const openPickerMsgId = overlay.modal?.kind === 'picker' ? overlay.modal.msgId : null;
   const accountMenuOpen = overlay.menu === 'account';
-  const threadsMenuOpen = overlay.menu === 'threads';
 
   const [profileAddress, setProfileAddress] = useState('');
   const [profileCity, setProfileCity] = useState('Bengaluru');
@@ -723,7 +722,6 @@ export default function App() {
 
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
-  const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
   const [threadContextMenu, setThreadContextMenu] = useState<{
@@ -733,7 +731,6 @@ export default function App() {
   } | null>(null);
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
   const [renamingTitle, setRenamingTitle] = useState('');
-  const threadsMenuRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   const speechWin: SpeechRecognitionWindow = window;
@@ -987,18 +984,15 @@ export default function App() {
   }, [overlayOpen]);
 
   useEffect(() => {
-    if (!accountMenuOpen && !threadsMenuOpen) return;
+    if (!accountMenuOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
         dispatchOverlay({ type: 'CLOSE_MENU', menu: 'account' });
       }
-      if (threadsMenuRef.current && !threadsMenuRef.current.contains(e.target as Node)) {
-        dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
-      }
     };
     window.addEventListener('mousedown', onClickOutside);
     return () => window.removeEventListener('mousedown', onClickOutside);
-  }, [accountMenuOpen, threadsMenuOpen]);
+  }, [accountMenuOpen]);
 
   const activeOrderId = orders.find(
     (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
@@ -1156,7 +1150,6 @@ export default function App() {
       setMessages([]);
       setThreads([]);
       setActiveThreadId(null);
-      dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
       setThreadsError('');
       setCart(null);
       setOrders([]);
@@ -1209,8 +1202,6 @@ export default function App() {
     setActiveThreadId(null);
     setMessages([]);
     dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'picker' });
-    setThreadsTab('active');
-    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
     dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
   };
 
@@ -1250,43 +1241,8 @@ export default function App() {
     if (streaming) return;
     setThreadsError('');
     setActiveThreadId(thread.id);
-    dispatchOverlay({ type: 'CLOSE_MENU', menu: 'threads' });
     dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
     await loadThreadMessages(thread.id);
-  };
-
-  const handleToggleArchiveThread = async (thread: ChatThread) => {
-    if (threadsBusy) return;
-    const nextStatus = thread.status === 'archived' ? 'active' : 'archived';
-    setThreadsError('');
-    setThreadsBusy(true);
-    try {
-      const res = await fetch(`/api/chat/threads/${encodeURIComponent(thread.id)}`, {
-        method: 'PATCH',
-        headers: authHeaders(),
-        body: JSON.stringify({ status: nextStatus })
-      });
-      const data = (await res.json()) as { thread?: ChatThread; error?: string };
-      if (!res.ok || !data.thread) {
-        setThreadsError(data.error || 'Could not update thread.');
-        return;
-      }
-      const nextList = threads.map((item) => (item.id === thread.id ? data.thread! : item));
-      setThreads(nextList);
-      if (nextStatus === 'archived' && activeThreadId === thread.id) {
-        const fallback = nextList.find((item) => item.status === 'active') ?? null;
-        setActiveThreadId(fallback?.id ?? null);
-        if (fallback) {
-          await loadThreadMessages(fallback.id);
-        } else {
-          setMessages([]);
-        }
-      }
-    } catch {
-      setThreadsError('Network error while updating thread.');
-    } finally {
-      setThreadsBusy(false);
-    }
   };
 
   const handleDeleteThread = async (thread: ChatThread) => {
