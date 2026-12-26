@@ -552,10 +552,59 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
+  const [threadSortMode, setThreadSortMode] = useState<'auto' | 'manual'>(() =>
+    localStorage.getItem('twiggy_thread_sort') === 'manual' ? 'manual' : 'auto'
+  );
+  const [manualThreadOrder, setManualThreadOrder] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('twiggy_thread_order') || '[]') as unknown;
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
+
+  const setAndPersistSortMode = (mode: 'auto' | 'manual') => {
+    setThreadSortMode(mode);
+    localStorage.setItem('twiggy_thread_sort', mode);
+    if (mode === 'manual') {
+      const ids = threads.map((t) => t.id);
+      setManualThreadOrder((prev) => {
+        const kept = prev.filter((id) => ids.includes(id));
+        const missing = ids.filter((id) => !kept.includes(id));
+        const next = [...kept, ...missing];
+        localStorage.setItem('twiggy_thread_order', JSON.stringify(next));
+        return next;
+      });
+    }
+  };
+
+  const getOrderedThreads = (): ChatThread[] => {
+    const sortedAuto = [...threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (threadSortMode === 'auto') return sortedAuto;
+    const rank = new Map(manualThreadOrder.map((id, i) => [id, i]));
+    return sortedAuto.sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      return ra !== rb ? ra - rb : b.updatedAt.localeCompare(a.updatedAt);
+    });
+  };
+
+  const moveThread = (threadId: string, direction: 'up' | 'down') => {
+    const orderedIds = getOrderedThreads().map((t) => t.id);
+    const idx = orderedIds.indexOf(threadId);
+    if (idx === -1) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= orderedIds.length) return;
+    const next = [...orderedIds];
+    [next[idx], next[swapIdx]] = [next[swapIdx]!, next[idx]!];
+    setManualThreadOrder(next);
+    localStorage.setItem('twiggy_thread_order', JSON.stringify(next));
+  };
 
   const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(
@@ -1833,14 +1882,21 @@ export default function App() {
             </span>
           </span>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={threadsBusy || streaming}
               onClick={() => void handleCreateThread()}
-              aria-label="New thread"
-              title="New thread"
-              className="h-8 w-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-emerald-300 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+              className="h-7 px-3 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-200 hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              New
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLeftRailOpen(false)}
+              aria-label="Hide navigation sidebar"
+              className="xl:hidden h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -1852,45 +1908,36 @@ export default function App() {
                 className="h-4 w-4"
                 aria-hidden="true"
               >
-                <path d="M12 5v14" />
-                <path d="M5 12h14" />
+                <path d="m15 18-6-6 6-6" />
               </svg>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLeftRailOpen(false)}
-              aria-label="Close navigation sidebar"
-              className="xl:hidden h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
-            >
-              ×
             </button>
           </div>
         </div>
 
-        <div className="px-3 pb-2 shrink-0">
-          <div className="grid grid-cols-2 rounded-xl bg-[#050507] p-0.5">
+        <div className="px-3 pb-2 shrink-0 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-zinc-500 pl-1">Threads</span>
+          <div className="inline-flex rounded-lg bg-[#050507] p-0.5">
             <button
               type="button"
-              onClick={() => setThreadsTab('active')}
-              className={`h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                threadsTab === 'active'
+              onClick={() => setAndPersistSortMode('auto')}
+              className={`h-6 px-2 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                threadSortMode === 'auto'
                   ? 'bg-zinc-800 text-zinc-100'
                   : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
-              Active ({threads.filter((t) => t.status === 'active').length})
+              Auto
             </button>
             <button
               type="button"
-              onClick={() => setThreadsTab('archived')}
-              className={`h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                threadsTab === 'archived'
+              onClick={() => setAndPersistSortMode('manual')}
+              className={`h-6 px-2 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                threadSortMode === 'manual'
                   ? 'bg-zinc-800 text-zinc-100'
                   : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
-              Archived ({threads.filter((t) => t.status === 'archived').length})
+              Manual
             </button>
           </div>
         </div>
@@ -1903,17 +1950,15 @@ export default function App() {
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
           {(() => {
-            const visibleThreads = threads.filter((t) => t.status === threadsTab);
+            const visibleThreads = getOrderedThreads();
             if (visibleThreads.length === 0) {
               return (
                 <div className="px-3 py-6 text-center text-xs text-zinc-600">
-                  {threadsTab === 'active'
-                    ? 'No active threads yet.'
-                    : 'No archived threads.'}
+                  No threads yet.
                 </div>
               );
             }
-            return visibleThreads.map((t) => {
+            return visibleThreads.map((t, index) => {
               const isActive = t.id === activeThreadId;
               return (
                 <div
@@ -1936,33 +1981,52 @@ export default function App() {
                   </button>
 
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={threadsBusy}
-                      onClick={() => void handleToggleArchiveThread(t)}
-                      aria-label={
-                        t.status === 'archived'
-                          ? `Unarchive ${t.title}`
-                          : `Archive ${t.title}`
-                      }
-                      title={t.status === 'archived' ? 'Unarchive' : 'Archive'}
-                      className="h-7 w-7 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      >
-                        <rect width="20" height="5" x="2" y="3" rx="1" />
-                        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
-                        <path d="M10 12h4" />
-                      </svg>
-                    </button>
+                    {threadSortMode === 'manual' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => moveThread(t.id, 'up')}
+                          aria-label={`Move ${t.title} up`}
+                          title="Move up"
+                          className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          >
+                            <path d="m18 15-6-6-6 6" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === visibleThreads.length - 1}
+                          onClick={() => moveThread(t.id, 'down')}
+                          aria-label={`Move ${t.title} down`}
+                          title="Move down"
+                          className="h-6 w-6 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          >
+                            <path d="m6 9 6 6 6-6" />
+                          </svg>
+                        </button>
+                      </>
+                    )}
 
                     <button
                       type="button"
@@ -1994,73 +2058,8 @@ export default function App() {
           })()}
         </div>
 
-        <div className="shrink-0 p-3 space-y-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            aria-expanded={groupOrderModalOpen}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setAccountMenuOpen(false);
-              setLeftRailOpen(false);
-              setGroupOrderError('');
-              setGroupOrderModalOpen(true);
-            }}
-            className="w-full h-9 px-3 rounded-xl text-left text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-900 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-2.5">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-3.5 w-3.5 text-zinc-400"
-                aria-hidden="true"
-              >
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-              <span>Group Order</span>
-            </span>
-            {groupOrders.some((g) => g.status === 'OPEN') && (
-              <span className="text-[10px] font-semibold tabular-nums text-emerald-300">
-                {groupOrders.filter((g) => g.status === 'OPEN').length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setAccountMenuOpen(false);
-              setLeftRailOpen(false);
-              setProfileError('');
-              setProfileSaved(false);
-              if (user) syncProfileForm(user);
-              setPreferencesModalOpen(true);
-            }}
-            className="w-full h-9 px-3 rounded-xl text-left text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-900 flex items-center gap-2.5 transition-colors cursor-pointer"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5 text-zinc-400"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
-            </svg>
-            <span>Preferences</span>
-          </button>
-
-          <div ref={accountMenuRef} className="relative pt-1">
+        <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div ref={accountMenuRef} className="relative">
             <button
               type="button"
               aria-expanded={accountMenuOpen}
@@ -2113,6 +2112,71 @@ export default function App() {
                     {user.email}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setLeftRailOpen(false);
+                    setGroupOrderError('');
+                    setGroupOrderModalOpen(true);
+                  }}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-3.5 w-3.5 text-zinc-400"
+                      aria-hidden="true"
+                    >
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                      <circle cx="9" cy="7" r="4" />
+                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>Group Order</span>
+                  </span>
+                  {groupOrders.some((g) => g.status === 'OPEN') && (
+                    <span className="text-[10px] font-semibold tabular-nums text-emerald-300">
+                      {groupOrders.filter((g) => g.status === 'OPEN').length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setLeftRailOpen(false);
+                    setProfileError('');
+                    setProfileSaved(false);
+                    if (user) syncProfileForm(user);
+                    setPreferencesModalOpen(true);
+                  }}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3.5 w-3.5 text-zinc-400"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
+                  </svg>
+                  <span>Preferences</span>
+                </button>
 
                 <button
                   type="button"
