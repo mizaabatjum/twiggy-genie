@@ -2485,7 +2485,7 @@ export default function App() {
                               <div className="text-sm text-zinc-400">
                                 {streaming ? (
                                   <span className="inline-flex items-center gap-2">
-                                    <span>Checking safe restaurants</span>
+                                    <span>Thinking</span>
                                     <span className="inline-flex items-center gap-1" aria-hidden="true">
                                       <span className="tg-typing-dot" />
                                       <span
