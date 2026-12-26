@@ -2579,7 +2579,10 @@ export default function App() {
                   <h3 className="text-base font-semibold tracking-tight text-zinc-50">
                     Manage account
                   </h3>
-                  <p className="text-xs font-mono text-zinc-400 mt-0.5 truncate">{user.email}</p>
+                  <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                    Update your login email, change your password, or permanently delete your account. Signed in as{' '}
+                    <span className="font-mono text-zinc-200">{user.email}</span>.
+                  </p>
                 </div>
               </div>
               <button
@@ -2644,6 +2647,9 @@ export default function App() {
             {accountModalTab === 'email' && (
               <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-4">
                 <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Change the email address used to sign in. Your cart, orders, and preferences stay intact.
+                  </p>
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-zinc-300">New email</label>
                     <input
@@ -2692,6 +2698,9 @@ export default function App() {
             {accountModalTab === 'password' && (
               <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
                 <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Set a new password for future logins. This session stays signed in, and all other active sessions are signed out automatically.
+                  </p>
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-zinc-300">
                       Current password
