@@ -3054,7 +3054,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div className="space-y-1.5">
                 <label className="block text-xs text-zinc-400">City</label>
                 <select
@@ -3097,7 +3097,7 @@ export default function App() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div className="space-y-1.5">
                 <label className="block text-xs text-zinc-400">Allergens</label>
                 <input
