@@ -13,3 +13,22 @@ evals/last-results.json
 # Local working notes kept outside public submission repo
 operating docs/
 codebook/
+WALKTHROUGH.md
+
+# Cloud / secret safety net
+*.pem
+*.key
+*service-account*.json
+.gcp/
+
+# Local PGlite / Postgres persistence folders
+pglite/
+.pglite/
+pgdata/
+
+# OS, editor, and test clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+coverage/
