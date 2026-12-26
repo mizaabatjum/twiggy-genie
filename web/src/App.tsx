@@ -917,6 +917,7 @@ export default function App() {
   useEffect(() => {
     setQuickAddError(null);
     setQuickAddState({});
+    setIsNearBottom(true);
     if (!supportsVoiceOutput) return;
     window.speechSynthesis.cancel();
     setSpeakingMsgId(null);
@@ -931,6 +932,11 @@ export default function App() {
   const handleChatScroll = () => {
     const el = chatScrollRef.current;
     if (!el) return;
+    const hasOverflow = el.scrollHeight > el.clientHeight + 160;
+    if (!hasOverflow) {
+      setIsNearBottom(true);
+      return;
+    }
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     setIsNearBottom(distance < 120);
   };
@@ -2632,6 +2638,9 @@ export default function App() {
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     {pickDiverseDishes(m.suggestedDishes, 4).map((dish) => {
                                       const addStatus = quickAddState[`${m.id}:${dish.dishId}`];
+                                      const inCart =
+                                        cart?.items.some((item) => item.dishId === dish.dishId) ??
+                                        false;
                                       const dietDotClass =
                                         dish.vegType === 'veg'
                                           ? 'bg-emerald-400'
@@ -2670,7 +2679,7 @@ export default function App() {
                                               disabled={streaming || addStatus === 'adding'}
                                               onClick={() => void addQuickDishToCart(m.id, dish)}
                                               className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
-                                                addStatus === 'added'
+                                                addStatus === 'added' || inCart
                                                   ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
                                                   : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                                               }`}
@@ -2679,7 +2688,9 @@ export default function App() {
                                                 ? 'Adding'
                                                 : addStatus === 'added'
                                                   ? 'Added'
-                                                  : '+ Add'}
+                                                  : inCart
+                                                    ? 'In cart'
+                                                    : '+ Add'}
                                             </button>
                                           </div>
                                         </div>
@@ -3576,6 +3587,7 @@ export default function App() {
                     id="pref-city"
                     value={profileCity}
                     onChange={(e) => setProfileCity(e.target.value)}
+                    style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none' }}
                     className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-9 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
                   >
                     {CITIES.map((c) => (
@@ -3608,6 +3620,7 @@ export default function App() {
                     id="pref-diet"
                     value={profileDiet}
                     onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none' }}
                     className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-9 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
                   >
                     {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
@@ -3739,7 +3752,19 @@ export default function App() {
                 aria-label="Close dish selector"
                 className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
-                ×
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
 
@@ -3752,13 +3777,13 @@ export default function App() {
                 No safe dishes were inspected in this reply. Ask Genie to check a restaurant menu first.
               </p>
             ) : (
-              <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
+              <div className="max-h-72 overflow-y-auto overflow-x-hidden space-y-1 pr-1">
                 {pickerDishes.map((d) => {
                   const checked = selectedDishIds.includes(d.dishId);
                   return (
                     <label
                       key={d.dishId}
-                      className="py-2.5 flex items-start gap-3 cursor-pointer hover:bg-zinc-900/50 rounded-xl px-2 -mx-2 transition-colors"
+                      className="py-2.5 flex items-start gap-3 cursor-pointer hover:bg-zinc-900/50 rounded-xl px-2 min-w-0 transition-colors"
                     >
                       <input
                         type="checkbox"

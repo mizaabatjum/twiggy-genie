@@ -620,6 +620,8 @@ function buildSystemPrompt(
     '   - Twiggy enforces a single restaurant per cart. Clear or replace cart if switching restaurants.',
     '   - Budget Math: Twiggy charges a flat ₹40 delivery fee. If user requests total under budget (e.g. under ₹300), ensure dish subtotal <= budget - 40 (e.g. subtotal <= ₹260) so total including delivery stays under budget.',
     '   - Never call place_order directly without first calling preview_order to get a confirmation_id and showing the cart total.',
+    '   - Always display the exact confirmation_id returned by preview_order in the preview Breakdown (e.g., Confirmation ID: conf_...).',
+    '   - When the user confirms right after a preview ("yes", "confirm", "order it"), pass that exact confirmation_id directly to place_order instead of calling preview_order a second time (unless the cart changed).',
     '   - Only call place_order after the user explicitly confirms (or says "yes", "confirm", "order it").',
     '   - If total order exceeds ₹2,000, explicitly inform the user and request confirmation.',
     '4. Multi-turn changes:',
@@ -944,10 +946,17 @@ export async function runGenieAgent(params: {
 
     const lowerReply = finalReply.toLowerCase();
     const allSuggested = Array.from(suggestedMap.values());
-    const mentioned = allSuggested.filter((d) =>
+    const budgetMatch = params.message.match(/(?:under|below|within|max)\s*₹?\s*(\d{2,5})\b/i);
+    const explicitBudget = budgetMatch ? Number(budgetMatch[1]) : null;
+    const budgetFiltered =
+      explicitBudget !== null && explicitBudget >= 100
+        ? allSuggested.filter((d) => d.price + 40 <= explicitBudget)
+        : allSuggested;
+    const candidatePool = budgetFiltered.length > 0 ? budgetFiltered : allSuggested;
+    const mentioned = candidatePool.filter((d) =>
       lowerReply.includes(d.dishName.toLowerCase())
     );
-    const remaining = allSuggested.filter(
+    const remaining = candidatePool.filter(
       (d) => !lowerReply.includes(d.dishName.toLowerCase())
     );
     const suggestedDishes = [...mentioned, ...remaining].slice(0, 12);
