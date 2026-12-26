@@ -403,7 +403,7 @@ const QUICK_PROMPTS = [
   {
     title: 'Spicy under ₹300',
     subtitle: 'Arrives in 30 minutes, diet-safe',
-    hover: 'hover:border-amber-500/40 hover:bg-amber-950/15'
+    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
     title: 'Thoda spicy veg dinner bhejo',
@@ -413,7 +413,7 @@ const QUICK_PROMPTS = [
   {
     title: 'Warm comfort food for today',
     subtitle: 'Matches current meal time and weather',
-    hover: 'hover:border-teal-500/40 hover:bg-teal-950/15'
+    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
     title: 'Something nice',
@@ -1717,7 +1717,7 @@ export default function App() {
         >
           <h1 className="text-2xl font-extrabold tracking-tighter mb-2">
             <span className="text-zinc-100">twiggy</span>
-            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+            <span className="bg-gradient-to-r from-emerald-300 to-green-300 bg-clip-text text-transparent ml-1">
               genie
             </span>
           </h1>
@@ -1879,7 +1879,7 @@ export default function App() {
         <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
           <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
             <span className="text-zinc-100">twiggy</span>
-            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+            <span className="bg-gradient-to-r from-emerald-300 to-green-300 bg-clip-text text-transparent ml-1">
               genie
             </span>
           </span>
@@ -2206,7 +2206,7 @@ export default function App() {
               onClick={() => setRailOpen((v) => !v)}
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Close cart' : 'Open cart'}
-              className="h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
+              className="h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -2315,7 +2315,7 @@ export default function App() {
                                     disabled={streaming}
                                     aria-expanded={openPickerMsgId === m.id}
                                     onClick={() => void openDishPicker(m)}
-                                    className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
+                                    className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
                                   >
                                     <svg
                                       viewBox="0 0 24 24"
@@ -2460,7 +2460,7 @@ export default function App() {
                   title={voiceMode ? 'Exit live voice mode' : 'Live voice ordering'}
                   className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                     voiceMode
-                      ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-zinc-950 shadow-sm shadow-emerald-500/30'
+                      ? 'bg-gradient-to-r from-emerald-500 to-green-400 text-zinc-950 shadow-sm shadow-emerald-500/30'
                       : 'text-zinc-400 hover:text-emerald-300 hover:bg-zinc-800/80'
                   }`}
                 >
@@ -3257,7 +3257,7 @@ export default function App() {
                   type="button"
                   disabled={selectedDishIds.length === 0}
                   onClick={() => void addSelectedDishesToCart(false)}
-                  className="flex-1 h-10 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-all cursor-pointer disabled:cursor-not-allowed tabular-nums"
+                  className="flex-1 h-10 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs transition-all cursor-pointer disabled:cursor-not-allowed tabular-nums"
                 >
                   {selectedDishIds.length === 0
                     ? 'Select dishes to add'
