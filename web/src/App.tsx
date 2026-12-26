@@ -500,6 +500,8 @@ export default function App() {
   const [railOpen, setRailOpen] = useState<boolean>(false);
   const [preferencesModalOpen, setPreferencesModalOpen] = useState<boolean>(false);
 
+  const [profileName, setProfileName] = useState('');
+  const [profileAddress, setProfileAddress] = useState('');
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
   const [profileAllergens, setProfileAllergens] = useState('');
@@ -546,6 +548,8 @@ export default function App() {
       : { 'Content-Type': 'application/json' };
 
   const syncProfileForm = (u: User) => {
+    setProfileName(u.name);
+    setProfileAddress(u.address);
     setProfileCity(u.city);
     setProfileDiet(u.diet);
     setProfileAllergens(u.allergens.join(', '));
@@ -1219,6 +1223,8 @@ export default function App() {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify({
+          name: profileName.trim(),
+          address: profileAddress.trim(),
           city: profileCity,
           diet: profileDiet,
           allergens: profileAllergens
@@ -2331,7 +2337,7 @@ export default function App() {
             aria-label="Preferences"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -2362,54 +2368,102 @@ export default function App() {
             )}
 
             <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">City</label>
-              <select
-                value={profileCity}
-                onChange={(e) => setProfileCity(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Diet</label>
-              <select
-                value={profileDiet}
-                onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-              >
-                {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                  <option key={d} value={d}>
-                    {DIET_LABELS[d]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Allergens (comma-separated)</label>
+              <label className="block text-xs text-zinc-400">Display name</label>
               <input
-                value={profileAllergens}
-                onChange={(e) => setProfileAllergens(e.target.value)}
-                placeholder="peanut, egg, dairy"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                required
+                placeholder="Your name"
                 className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs text-zinc-400">City</label>
+                <select
+                  value={profileCity}
+                  onChange={(e) => setProfileCity(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                >
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs text-zinc-400">Diet</label>
+                <select
+                  value={profileDiet}
+                  onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
+                >
+                  {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                    <option key={d} value={d}>
+                      {DIET_LABELS[d]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+              <label className="block text-xs text-zinc-400">Delivery address</label>
               <input
-                type="number"
-                min="1"
-                value={profileBudget}
-                onChange={(e) => setProfileBudget(e.target.value)}
-                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                value={profileAddress}
+                onChange={(e) => setProfileAddress(e.target.value)}
+                required
+                placeholder="Street, area, landmark"
+                className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs text-zinc-400">Allergens</label>
+                <input
+                  value={profileAllergens}
+                  onChange={(e) => setProfileAllergens(e.target.value)}
+                  placeholder="peanut, egg, dairy"
+                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs text-zinc-400">Default budget (₹)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={profileBudget}
+                  onChange={(e) => setProfileBudget(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
+              <div className="text-[11px] font-medium text-zinc-300">Always enforced in code</div>
+              <ul className="space-y-1 text-[11px] text-zinc-500">
+                <li className="flex items-baseline gap-2">
+                  <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
+                  <span>Closed restaurants and unsafe diet or allergen items are blocked</span>
+                </li>
+                <li className="flex items-baseline gap-2">
+                  <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
+                  <span>Egg is checked as both diet type and allergen</span>
+                </li>
+                <li className="flex items-baseline gap-2">
+                  <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
+                  <span>Prompt-injection menu text is stripped before reaching Genie</span>
+                </li>
+                <li className="flex items-baseline gap-2">
+                  <span aria-hidden="true" className="text-zinc-600 shrink-0">–</span>
+                  <span>Single-use confirmation_id required; orders over ₹2,000 need double confirmation</span>
+                </li>
+              </ul>
             </div>
 
             <div className="flex gap-2 pt-1">
