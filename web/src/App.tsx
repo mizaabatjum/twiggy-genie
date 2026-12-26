@@ -1732,7 +1732,7 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 pt-14 pb-5 sm:py-6">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6">
             {messages.length === 0 ? (
               <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
