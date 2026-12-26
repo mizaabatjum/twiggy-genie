@@ -485,7 +485,9 @@ export default function App() {
   const [selectedDishIds, setSelectedDishIds] = useState<string[]>([]);
   const [pickerStatus, setPickerStatus] = useState('');
 
-  const [listening, setListening] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
+  const voiceModeRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -494,6 +496,7 @@ export default function App() {
   const supportsVoiceInput = Boolean(
     speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition
   );
+  const supportsVoiceOutput = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const authHeaders = (t = token): Record<string, string> =>
     t
@@ -587,6 +590,18 @@ export default function App() {
   }, [token]);
 
   useEffect(() => {
+    voiceModeRef.current = voiceMode;
+  }, [voiceMode]);
+
+  useEffect(() => {
+    return () => {
+      voiceModeRef.current = false;
+      recognitionRef.current?.stop();
+      if (supportsVoiceOutput) window.speechSynthesis.cancel();
+    };
+  }, [supportsVoiceOutput]);
+
+  useEffect(() => {
     if (messages.length > 0) {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -662,6 +677,7 @@ export default function App() {
   };
 
   const logout = async () => {
+    exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
         () => undefined
@@ -707,6 +723,8 @@ export default function App() {
     const controller = new AbortController();
     chatAbortRef.current = controller;
     let receivedPartial = false;
+    let streamedReply = '';
+    if (voiceModeRef.current) setVoicePhase('thinking');
 
     try {
       const res = await fetch('/api/chat', {
@@ -756,7 +774,10 @@ export default function App() {
             );
           } else if (eventName === 'token') {
             const delta = String(payload.text ?? '');
-            if (delta) receivedPartial = true;
+            if (delta) {
+              receivedPartial = true;
+              streamedReply += delta;
+            }
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
@@ -792,6 +813,11 @@ export default function App() {
     } finally {
       chatAbortRef.current = null;
       setStreaming(false);
+      if (voiceModeRef.current && streamedReply.trim()) {
+        speakAndResume(streamedReply);
+      } else if (voiceModeRef.current) {
+        startVoiceListener();
+      }
     }
   };
 
@@ -1054,27 +1080,98 @@ export default function App() {
     setMessages([]);
   };
 
-  const toggleVoiceInput = () => {
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
+  const exitVoiceMode = () => {
+    voiceModeRef.current = false;
+    setVoiceMode(false);
+    setVoicePhase('idle');
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    if (supportsVoiceOutput) window.speechSynthesis.cancel();
+  };
+
+  const startVoiceListener = () => {
+    const Ctor = speechWin.SpeechRecognition ?? speechWin.webkitSpeechRecognition;
+    if (!Ctor || !voiceModeRef.current) {
+      setVoicePhase('idle');
       return;
     }
-    const Ctor = speechWin.SpeechRecognition ?? speechWin.webkitSpeechRecognition;
-    if (!Ctor) return;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop error if already inactive
+    }
     const rec = new Ctor();
     rec.lang = 'en-IN';
     rec.interimResults = false;
     rec.maxAlternatives = 1;
+    let handledTranscript = false;
     rec.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? '';
-      if (transcript.trim()) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? '';
+      if (transcript && voiceModeRef.current) {
+        handledTranscript = true;
+        setVoicePhase('thinking');
+        void sendMessage(transcript);
+      }
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+    rec.onerror = () => {
+      if (!voiceModeRef.current) setVoicePhase('idle');
+      else exitVoiceMode();
+    };
+    rec.onend = () => {
+      recognitionRef.current = null;
+      if (!handledTranscript && voiceModeRef.current) {
+        setVoicePhase('idle');
+        setVoiceMode(false);
+        voiceModeRef.current = false;
+      }
+    };
     recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+    setVoicePhase('listening');
+    try {
+      rec.start();
+    } catch {
+      exitVoiceMode();
+    }
+  };
+
+  const speakAndResume = (rawText: string) => {
+    if (!supportsVoiceOutput || !voiceModeRef.current) {
+      if (voiceModeRef.current) startVoiceListener();
+      return;
+    }
+    const clean = rawText
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*`#>_]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 700);
+    if (!clean) {
+      startVoiceListener();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'en-IN';
+    utter.onend = () => {
+      if (voiceModeRef.current) startVoiceListener();
+      else setVoicePhase('idle');
+    };
+    utter.onerror = () => {
+      if (voiceModeRef.current) startVoiceListener();
+      else setVoicePhase('idle');
+    };
+    setVoicePhase('speaking');
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleVoiceMode = () => {
+    if (voiceModeRef.current) {
+      exitVoiceMode();
+      return;
+    }
+    voiceModeRef.current = true;
+    setVoiceMode(true);
+    startVoiceListener();
   };
 
   const startGroupOrder = async () => {
@@ -1500,42 +1597,57 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (voiceMode) exitVoiceMode();
                 void sendMessage(input);
               }}
-              className="max-w-[760px] mx-auto flex items-center gap-2 rounded-full border border-zinc-800/90 bg-[#0d0d12] pl-4 pr-1.5 py-1.5 focus-within:border-emerald-500/60 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all"
+              className={`max-w-[760px] mx-auto flex items-center gap-2 rounded-full border pl-4 pr-1.5 py-1.5 transition-all ${
+                voiceMode
+                  ? 'border-emerald-400/70 bg-emerald-950/20 ring-2 ring-emerald-500/20'
+                  : 'border-zinc-800/90 bg-[#0d0d12] focus-within:border-emerald-500/60 focus-within:ring-2 focus-within:ring-emerald-500/15'
+              }`}
             >
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={streaming}
-                placeholder="Ask Genie what to order..."
+                placeholder={
+                  voiceMode
+                    ? voicePhase === 'listening'
+                      ? 'Listening... speak your order'
+                      : voicePhase === 'speaking'
+                        ? 'Speaking reply... tap waveform to stop'
+                        : 'Thinking...'
+                    : 'Ask Genie what to order...'
+                }
                 className="min-w-0 flex-1 h-9 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
               />
               {supportsVoiceInput && (
                 <button
                   type="button"
-                  onClick={toggleVoiceInput}
-                  disabled={streaming}
-                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-                  className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                    listening
-                      ? 'bg-red-500/20 text-red-300 border border-red-500/50'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                  onClick={toggleVoiceMode}
+                  aria-pressed={voiceMode}
+                  aria-label={voiceMode ? 'Exit live voice mode' : 'Start live voice mode'}
+                  title={voiceMode ? 'Exit live voice mode' : 'Live voice ordering'}
+                  className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                    voiceMode
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-zinc-950 shadow-sm shadow-emerald-500/30'
+                      : 'text-zinc-400 hover:text-emerald-300 hover:bg-zinc-800/80'
                   }`}
                 >
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
-                    strokeLinejoin="round"
                     className="h-4 w-4"
                     aria-hidden="true"
                   >
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                    <line x1="12" x2="12" y1="19" y2="22" />
+                    <line x1="4" y1="10" x2="4" y2="14" />
+                    <line x1="8" y1="6" x2="8" y2="18" />
+                    <line x1="12" y1="3" x2="12" y2="21" />
+                    <line x1="16" y1="7" x2="16" y2="17" />
+                    <line x1="20" y1="10" x2="20" y2="14" />
                   </svg>
                 </button>
               )}
