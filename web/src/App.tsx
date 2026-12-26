@@ -399,28 +399,66 @@ const DIET_LABELS: Record<Diet, string> = {
   eggetarian: 'Eggetarian',
   nonveg: 'Non-veg'
 };
-const QUICK_PROMPTS = [
-  {
-    title: 'Spicy under ₹300',
-    subtitle: 'Arrives in 30 minutes, diet-safe',
-    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
-  },
-  {
-    title: 'Thoda spicy veg dinner bhejo',
-    subtitle: 'Hinglish order matching my profile',
-    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
-  },
-  {
-    title: 'Warm comfort food for today',
-    subtitle: 'Matches current meal time and weather',
-    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
-  },
-  {
-    title: 'Something nice',
-    subtitle: 'Ask me a quick clarifying question',
-    hover: 'hover:border-sky-500/40 hover:bg-sky-950/15'
-  }
+const QUICK_PROMPTS: Array<{
+  title: string;
+  icon: 'flame' | 'bolt' | 'chat' | 'warm' | 'leaf' | 'spark';
+}> = [
+  { title: 'Spicy under ₹300', icon: 'flame' },
+  { title: 'Fastest delivery nearby', icon: 'bolt' },
+  { title: 'Thoda spicy veg dinner bhejo', icon: 'chat' },
+  { title: 'Warm comfort food for today', icon: 'warm' },
+  { title: 'Light & healthy meal', icon: 'leaf' },
+  { title: 'Something sweet for dessert', icon: 'spark' }
 ];
+
+function QuickPromptIcon({ kind }: { kind: (typeof QUICK_PROMPTS)[number]['icon'] }) {
+  const cls = 'h-3.5 w-3.5 text-zinc-500 group-hover:text-emerald-300 transition-colors shrink-0';
+  if (kind === 'flame') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+      </svg>
+    );
+  }
+  if (kind === 'bolt') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+      </svg>
+    );
+  }
+  if (kind === 'chat') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+    );
+  }
+  if (kind === 'warm') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+        <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+        <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+        <line x1="6" x2="6" y1="2" y2="4" />
+        <line x1="10" x2="10" y1="2" y2="4" />
+        <line x1="14" x2="14" y1="2" y2="4" />
+      </svg>
+    );
+  }
+  if (kind === 'leaf') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+        <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+        <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
+      <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+    </svg>
+  );
+}
 
 function formatErrorCopy(raw: string): string {
   if (/GEMINI_API_KEY/i.test(raw)) {
@@ -2245,16 +2283,17 @@ export default function App() {
                 <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-transparent">
                   What would you like to eat?
                 </h2>
-                <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-xl">
+                <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-[620px]">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item.title}
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="tg-rim h-8 px-3.5 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 hover:-translate-y-px text-xs text-zinc-300 hover:text-zinc-100 transition-all duration-150 cursor-pointer disabled:opacity-50"
+                      className="group tg-rim h-8.5 pl-3 pr-3.5 rounded-full border border-zinc-800/90 bg-gradient-to-b from-[#111117] to-[#0b0b10] hover:border-emerald-500/45 hover:from-emerald-950/35 hover:to-[#0c0c12] hover:-translate-y-px hover:shadow-md hover:shadow-emerald-950/30 text-xs text-zinc-300 hover:text-zinc-50 inline-flex items-center gap-1.5 transition-all duration-150 cursor-pointer disabled:opacity-50"
                     >
-                      {item.title}
+                      <QuickPromptIcon kind={item.icon} />
+                      <span>{item.title}</span>
                     </button>
                   ))}
                 </div>
