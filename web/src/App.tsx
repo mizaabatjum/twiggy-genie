@@ -1462,7 +1462,7 @@ export default function App() {
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
               title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
-              className="h-8 w-8 rounded-lg border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+              className="h-10 w-10 rounded-xl border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -1514,13 +1514,10 @@ export default function App() {
                   </span>
                 </div>
                 <h2 className="relative text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-50">
-                  What would you like to{' '}
-                  <span className="bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400 bg-clip-text text-transparent">
-                    eat?
-                  </span>
+                  What would you like to eat?
                 </h2>
                 <p className="relative mt-2.5 text-sm text-zinc-400 max-w-md">
-                  Describe cravings, budget, or spice level — Genie checks safe menus over MCP before adding anything.
+                  Describe cravings, budget, or spice level. Genie checks safe menus over MCP before adding anything.
                 </p>
                 <div className="relative mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {QUICK_PROMPTS.map((item) => (
@@ -1757,7 +1754,7 @@ export default function App() {
                   type="button"
                   onClick={() => setRailOpen(false)}
                   aria-label="Close side panel"
-                  className="lg:hidden h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
+                  className="lg:hidden h-10 w-10 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
                 >
                   ×
                 </button>
@@ -1804,8 +1801,9 @@ export default function App() {
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
+                                aria-label={`Decrease quantity of ${item.dishName}`}
                                 onClick={() => void updateCartItem(item.dishId, item.quantity - 1)}
-                                className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+                                className="h-8 w-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                               >
                                 -
                               </button>
@@ -1814,8 +1812,9 @@ export default function App() {
                               </span>
                               <button
                                 type="button"
+                                aria-label={`Increase quantity of ${item.dishName}`}
                                 onClick={() => void updateCartItem(item.dishId, item.quantity + 1)}
-                                className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+                                className="h-8 w-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                               >
                                 +
                               </button>
@@ -1861,12 +1860,41 @@ export default function App() {
                                 Safety clearance
                               </span>
                               <span
-                                className={`font-mono text-[10px] font-semibold ${
+                                className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
                                   preview.requiresHighBudgetConfirm
                                     ? 'text-amber-300'
                                     : 'text-emerald-400'
                                 }`}
                               >
+                                {preview.requiresHighBudgetConfirm ? (
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  >
+                                    <rect width="18" height="11" x="3" y="11" rx="2" />
+                                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                                  </svg>
+                                ) : (
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="m9 12 2 2 4-4" />
+                                    <circle cx="12" cy="12" r="9" />
+                                  </svg>
+                                )}
                                 {preview.requiresHighBudgetConfirm ? 'LOCKED' : 'PASSED'}
                               </span>
                             </div>
@@ -2181,7 +2209,7 @@ export default function App() {
                 type="button"
                 onClick={() => setOpenPickerMsgId(null)}
                 aria-label="Close dish selector"
-                className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
                 ×
               </button>
