@@ -553,7 +553,7 @@ export default function App() {
   const [name, setName] = useState('');
   const [city, setCity] = useState('Bengaluru');
   const [diet, setDiet] = useState<Diet>('veg');
-  const [allergensInput, setAllergensInput] = useState('peanut');
+  const [allergensInput, setAllergensInput] = useState('Peanut');
   const [budget, setBudget] = useState('500');
   const [authError, setAuthError] = useState('');
 
@@ -645,11 +645,16 @@ export default function App() {
       ? { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }
       : { 'Content-Type': 'application/json' };
 
+  const formatAllergensDisplay = (items: string[]) =>
+    items
+      .map((s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s))
+      .join(', ');
+
   const syncProfileForm = (u: User) => {
     setProfileAddress(u.address);
     setProfileCity(u.city);
     setProfileDiet(u.diet);
-    setProfileAllergens(u.allergens.join(', '));
+    setProfileAllergens(formatAllergensDisplay(u.allergens));
     setProfileBudget(String(u.budget));
   };
 
@@ -947,7 +952,7 @@ export default function App() {
               diet,
               allergens: allergensInput
                 .split(',')
-                .map((s) => s.trim())
+                .map((s) => s.trim().toLowerCase())
                 .filter(Boolean),
               budget: Number(budget) || 500
             };
@@ -1675,7 +1680,7 @@ export default function App() {
           diet: profileDiet,
           allergens: profileAllergens
             .split(',')
-            .map((s) => s.trim())
+            .map((s) => s.trim().toLowerCase())
             .filter(Boolean),
           budget: Number(profileBudget) || 500
         })
@@ -1686,6 +1691,7 @@ export default function App() {
         return;
       }
       setUser(data.user);
+      syncProfileForm(data.user);
       setPreview(null);
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 2000);
@@ -1962,7 +1968,7 @@ export default function App() {
                     <input
                       value={allergensInput}
                       onChange={(e) => setAllergensInput(e.target.value)}
-                      placeholder="peanut, dairy"
+                      placeholder="Peanut, Dairy"
                       className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                     />
                   </div>
@@ -3452,7 +3458,7 @@ export default function App() {
                   id="pref-allergens"
                   value={profileAllergens}
                   onChange={(e) => setProfileAllergens(e.target.value)}
-                  placeholder="peanut, egg, dairy"
+                  placeholder="Peanut, Egg, Dairy"
                   className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
