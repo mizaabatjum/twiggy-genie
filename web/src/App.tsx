@@ -604,6 +604,7 @@ export default function App() {
   const endRef = useRef<HTMLDivElement>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -799,7 +800,10 @@ export default function App() {
     return () => {
       voiceModeRef.current = false;
       recognitionRef.current?.stop();
-      if (supportsVoiceOutput) window.speechSynthesis.cancel();
+      if (supportsVoiceOutput) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+    }
     };
   }, [supportsVoiceOutput]);
 
@@ -825,6 +829,30 @@ export default function App() {
     await navigator.clipboard.writeText(text).catch(() => undefined);
     setCopiedMsgId(msgId);
     setTimeout(() => setCopiedMsgId((prev) => (prev === msgId ? null : prev)), 1500);
+  };
+
+  const toggleSpeakReply = (msgId: string, rawText: string) => {
+    if (!supportsVoiceOutput) return;
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const clean = rawText
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*`#>_]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 2000);
+    if (!clean) return;
+    window.speechSynthesis.cancel();
+    if (voiceModeRef.current) setVoicePhase('idle');
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'en-IN';
+    utter.onend = () => setSpeakingMsgId((prev) => (prev === msgId ? null : prev));
+    utter.onerror = () => setSpeakingMsgId((prev) => (prev === msgId ? null : prev));
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utter);
   };
 
   useEffect(() => {
@@ -1672,7 +1700,10 @@ export default function App() {
     setVoicePhase('idle');
     recognitionRef.current?.stop();
     recognitionRef.current = null;
-    if (supportsVoiceOutput) window.speechSynthesis.cancel();
+    if (supportsVoiceOutput) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+    }
   };
 
   const startVoiceListener = () => {
@@ -1736,6 +1767,7 @@ export default function App() {
       return;
     }
     window.speechSynthesis.cancel();
+    setSpeakingMsgId(null);
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = 'en-IN';
     utter.onend = () => {
@@ -2515,6 +2547,46 @@ export default function App() {
                                       <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
                                     </svg>
                                     <span>{copiedMsgId === m.id ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                )}
+                                {supportsVoiceOutput && m.content && m.createdAt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSpeakReply(m.id, m.content)}
+                                    aria-label={speakingMsgId === m.id ? 'Stop listening' : 'Listen to reply'}
+                                    title={speakingMsgId === m.id ? 'Stop' : 'Listen'}
+                                    className={`inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer ${
+                                      speakingMsgId === m.id
+                                        ? 'text-emerald-300 hover:text-emerald-200'
+                                        : 'text-zinc-500 hover:text-zinc-200'
+                                    }`}
+                                  >
+                                    {speakingMsgId === m.id ? (
+                                      <svg
+                                        viewBox="0 0 24 24"
+                                        fill="currentColor"
+                                        className="h-3 w-3"
+                                        aria-hidden="true"
+                                      >
+                                        <rect width="12" height="12" x="6" y="6" rx="2" />
+                                      </svg>
+                                    ) : (
+                                      <svg
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.9"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        className="h-3 w-3"
+                                        aria-hidden="true"
+                                      >
+                                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                      </svg>
+                                    )}
+                                    <span>{speakingMsgId === m.id ? 'Stop' : 'Listen'}</span>
                                   </button>
                                 )}
                                 {m.createdAt && (
