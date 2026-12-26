@@ -1923,9 +1923,8 @@ export default function App() {
           </button>
         </div>
 
-        <div className="px-4 pb-1.5 shrink-0 flex items-center justify-between">
+        <div className="px-4 pb-1.5 shrink-0 flex items-center">
           <span className="text-[11px] font-medium text-zinc-500">Threads</span>
-          <span className="text-[10px] text-zinc-600 tabular-nums">{threads.length}</span>
         </div>
 
         {threadsError && (
