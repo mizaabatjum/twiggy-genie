@@ -2237,7 +2237,7 @@ export default function App() {
 
                 <section className="rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4">
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-zinc-100">Group order</h3>
+                    <h3 className="text-sm font-semibold text-zinc-100">Group Order</h3>
                     {cart?.restaurantId && (
                       <button
                         type="button"
