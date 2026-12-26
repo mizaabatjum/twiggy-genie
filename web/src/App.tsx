@@ -338,25 +338,21 @@ const QUICK_PROMPTS = [
   {
     title: 'Spicy under ₹300',
     subtitle: 'Arrives in 30 minutes, diet-safe',
-    dot: 'bg-amber-400',
     hover: 'hover:border-amber-500/40 hover:bg-amber-950/15'
   },
   {
     title: 'Thoda spicy veg dinner bhejo',
     subtitle: 'Hinglish order matching my profile',
-    dot: 'bg-emerald-400',
     hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
     title: 'Show my cart',
     subtitle: 'Review items, ETA, and total',
-    dot: 'bg-teal-400',
     hover: 'hover:border-teal-500/40 hover:bg-teal-950/15'
   },
   {
     title: 'Something nice',
     subtitle: 'Ask me a quick clarifying question',
-    dot: 'bg-sky-400',
     hover: 'hover:border-sky-500/40 hover:bg-sky-950/15'
   }
 ];
@@ -386,11 +382,10 @@ function ToolGroupToggle({ traces }: { traces: ToolTrace[] }) {
       >
         <div className="min-w-0 flex items-center gap-2 text-xs">
           <span
-            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-              errorCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+            className={`font-medium shrink-0 tabular-nums ${
+              errorCount > 0 ? 'text-amber-300' : 'text-emerald-300'
             }`}
-          />
-          <span className="font-medium text-zinc-200 shrink-0 tabular-nums">
+          >
             {traces.length} {traces.length === 1 ? 'tool' : 'tools'} · {totalMs}ms
           </span>
           <span className="text-zinc-500 truncate">{summary}</span>
@@ -1398,8 +1393,7 @@ export default function App() {
                   aria-hidden="true"
                   className="pointer-events-none absolute top-1/3 left-1/3 h-[180px] w-[220px] rounded-full bg-amber-500/[0.06] blur-[90px]"
                 />
-                <div className="relative inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-950/20 px-3 py-1 text-[11px] text-zinc-300 mb-5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                <div className="relative inline-flex items-center rounded-full border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-1 text-[11px] text-zinc-300 mb-5">
                   <span>
                     {user.city} · <span className="text-emerald-300">{DIET_LABELS[user.diet]}</span> ·{' '}
                     <span className="tabular-nums text-amber-200">₹{user.budget}</span>
@@ -1438,11 +1432,8 @@ export default function App() {
                       onClick={() => void sendMessage(item.title)}
                       className={`group h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d13] ${item.hover} p-4 transition-all text-left cursor-pointer disabled:opacity-50`}
                     >
-                      <div className="flex items-center gap-2 text-sm font-medium text-zinc-100">
-                        <span className={`h-2 w-2 rounded-full ${item.dot} shrink-0`} />
-                        <span>{item.title}</span>
-                      </div>
-                      <div className="mt-1 pl-4 text-xs text-zinc-500">{item.subtitle}</div>
+                      <div className="text-sm font-medium text-zinc-100">{item.title}</div>
+                      <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
                     </button>
                   ))}
                 </div>
