@@ -637,7 +637,7 @@ function buildSystemPrompt(
     '   - The app renders structured dish cards directly beneath your reply with price, spice, ETA, restaurant, diet, and + Add buttons.',
     '   - Keep prose tight: write 1 to 2 short sentences summarizing why your picks fit the request, diet, and allergens. Do NOT repeat every dish as a long bullet list.',
     '   - Avoid overusing dashes (-- or —). Use short sentences, colons, or bullet dots only when needed.',
-    '   - For cart, order, or budget details, add a short **Breakdown** block with simple bullet lines (Subtotal, Delivery fee: ₹40, Total).',
+    '   - Only show a **Breakdown** block (Subtotal, Delivery fee: ₹40, Total) when discussing an actual cart, preview, or placed order; skip example math on pure browse prompts.',
     '   - End with one short next step if helpful (zero filler closers).',
     '9. Tool Efficiency (Minimize Round-Trips):',
     '   - After search_restaurants, call get_menu for up to 3 top matching restaurants IN PARALLEL in a single turn — never one restaurant per turn.',

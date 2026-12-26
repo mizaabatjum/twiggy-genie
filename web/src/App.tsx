@@ -257,6 +257,28 @@ function canShowAddToCart(m: ChatMessage): boolean {
   return !finalizedOrder;
 }
 
+function pickDiverseDishes(dishes: SuggestedDish[], max = 4): SuggestedDish[] {
+  const seen = new Set<string>();
+  const diverse: SuggestedDish[] = [];
+  const rest: SuggestedDish[] = [];
+  for (const d of dishes) {
+    const baseName = d.dishName.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+    const key = `${d.restaurantId}:${baseName}`;
+    if (seen.has(key)) {
+      rest.push(d);
+      continue;
+    }
+    seen.add(key);
+    diverse.push(d);
+    if (diverse.length >= max) return diverse;
+  }
+  for (const d of rest) {
+    diverse.push(d);
+    if (diverse.length >= max) break;
+  }
+  return diverse;
+}
+
 function getFollowUpSuggestions(
   msg: ChatMessage,
   hasCartItems: boolean,
@@ -2601,9 +2623,9 @@ export default function App() {
                               m.suggestedDishes &&
                               m.suggestedDishes.length > 0 &&
                               canShowAddToCart(m) && (
-                                <div className="space-y-2 pt-0.5">
+                                <div className="space-y-2 pt-1">
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {m.suggestedDishes.slice(0, 4).map((dish) => {
+                                    {pickDiverseDishes(m.suggestedDishes, 4).map((dish) => {
                                       const addStatus = quickAddState[dish.dishId];
                                       const dietDotClass =
                                         dish.vegType === 'veg'
@@ -2614,7 +2636,7 @@ export default function App() {
                                       return (
                                         <div
                                           key={dish.dishId}
-                                          className="tg-rim rounded-xl border border-white/[0.08] bg-zinc-950/70 px-3 py-2.5 flex items-center justify-between gap-2.5"
+                                          className="tg-rim rounded-xl border border-white/[0.08] bg-zinc-950/70 px-3 py-3 flex items-center justify-between gap-2.5"
                                         >
                                           <div className="min-w-0 flex-1 space-y-0.5">
                                             <div className="flex items-center gap-1.5 min-w-0">
@@ -2629,7 +2651,7 @@ export default function App() {
                                             <div className="truncate text-[11px] text-zinc-400">
                                               {dish.restaurantName}
                                             </div>
-                                            <div className="text-[11px] text-zinc-500 tabular-nums">
+                                            <div className="text-[11px] text-zinc-400/80 tabular-nums">
                                               {dish.etaMinutes} min · Spice {dish.spiceLevel}/5
                                               {dish.jainFriendly ? ' · Jain' : ''}
                                             </div>
@@ -2644,8 +2666,8 @@ export default function App() {
                                               onClick={() => void addQuickDishToCart(m.id, dish)}
                                               className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
                                                 addStatus === 'added'
-                                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
-                                                  : 'bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-zinc-950'
+                                                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
+                                                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                                               }`}
                                             >
                                               {addStatus === 'adding'
@@ -2666,7 +2688,7 @@ export default function App() {
                               )}
 
                             {(canShowAddToCart(m) || (m.content && m.createdAt) || (m.content && !streaming)) && (
-                              <div className="pt-0.5 flex items-center gap-3 flex-wrap">
+                              <div className="pt-1 flex items-center gap-3 flex-wrap">
                                 {canShowAddToCart(m) &&
                                   (!m.suggestedDishes ||
                                     m.suggestedDishes.length === 0 ||
@@ -2676,7 +2698,7 @@ export default function App() {
                                     disabled={streaming}
                                     aria-expanded={openPickerMsgId === m.id}
                                     onClick={() => void openDishPicker(m)}
-                                    className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
+                                    className="h-8 px-3.5 rounded-full border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.10] disabled:opacity-50 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
                                   >
                                     <svg
                                       viewBox="0 0 24 24"
@@ -2705,7 +2727,7 @@ export default function App() {
                                     onClick={() => void copyReply(m.id, m.content)}
                                     aria-label="Copy reply"
                                     title="Copy reply"
-                                    className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
                                   >
                                     <svg
                                       viewBox="0 0 24 24"
@@ -2732,7 +2754,7 @@ export default function App() {
                                     className={`inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer ${
                                       speakingMsgId === m.id
                                         ? 'text-emerald-300 hover:text-emerald-200'
-                                        : 'text-zinc-500 hover:text-zinc-200'
+                                        : 'text-zinc-400 hover:text-zinc-200'
                                     }`}
                                   >
                                     {speakingMsgId === m.id ? (
