@@ -535,7 +535,10 @@ export default function App() {
   const voiceModeRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -705,10 +708,28 @@ export default function App() {
   }, [supportsVoiceOutput]);
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length > 0 && isNearBottom) {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, streaming]);
+  }, [messages, streaming, isNearBottom]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsNearBottom(distance < 120);
+  };
+
+  const jumpToLatest = () => {
+    setIsNearBottom(true);
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const copyReply = async (msgId: string, text: string) => {
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopiedMsgId(msgId);
+    setTimeout(() => setCopiedMsgId((prev) => (prev === msgId ? null : prev)), 1500);
+  };
 
   useEffect(() => {
     if (
@@ -2265,7 +2286,11 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6">
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6"
+          >
             {messages.length === 0 ? (
               <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
@@ -2348,7 +2373,7 @@ export default function App() {
                               </div>
                             )}
 
-                            {(canShowAddToCart(m) || (m.content && m.createdAt)) && (
+                            {(canShowAddToCart(m) || (m.content && m.createdAt) || (m.content && !streaming)) && (
                               <div className="pt-0.5 flex items-center gap-3 flex-wrap">
                                 {canShowAddToCart(m) && (
                                   <button
@@ -2375,6 +2400,30 @@ export default function App() {
                                     <span>Add to Cart</span>
                                   </button>
                                 )}
+                                {m.content && m.createdAt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyReply(m.id, m.content)}
+                                    aria-label="Copy reply"
+                                    title="Copy reply"
+                                    className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                                  >
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.9"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    >
+                                      <rect width="14" height="14" x="8" y="8" rx="2" />
+                                      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                                    </svg>
+                                    <span>{copiedMsgId === m.id ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                )}
                                 {m.createdAt && (
                                   <time
                                     dateTime={m.createdAt}
@@ -2395,7 +2444,31 @@ export default function App() {
             )}
           </div>
 
-          <div className="shrink-0 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+          <div className="relative shrink-0 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+            {messages.length > 0 && !isNearBottom && (
+              <div className="flex justify-center -mt-10 mb-2 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={jumpToLatest}
+                  className="pointer-events-auto h-7 px-3 rounded-full border border-zinc-700/90 bg-[#0d0d13]/95 backdrop-blur hover:bg-zinc-800 text-[11px] font-medium text-zinc-200 shadow-lg shadow-black/50 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3 w-3"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14" />
+                    <path d="m19 12-7 7-7-7" />
+                  </svg>
+                  <span>Jump to latest</span>
+                </button>
+              </div>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
