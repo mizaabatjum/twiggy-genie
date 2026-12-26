@@ -337,19 +337,27 @@ const DIET_LABELS: Record<Diet, string> = {
 const QUICK_PROMPTS = [
   {
     title: 'Spicy under ₹300',
-    subtitle: 'Arrives in 30 minutes, diet-safe'
+    subtitle: 'Arrives in 30 minutes, diet-safe',
+    dot: 'bg-amber-400',
+    hover: 'hover:border-amber-500/40 hover:bg-amber-950/15'
   },
   {
     title: 'Thoda spicy veg dinner bhejo',
-    subtitle: 'Hinglish order matching my profile'
+    subtitle: 'Hinglish order matching my profile',
+    dot: 'bg-emerald-400',
+    hover: 'hover:border-emerald-500/40 hover:bg-emerald-950/15'
   },
   {
     title: 'Show my cart',
-    subtitle: 'Review items, ETA, and total'
+    subtitle: 'Review items, ETA, and total',
+    dot: 'bg-teal-400',
+    hover: 'hover:border-teal-500/40 hover:bg-teal-950/15'
   },
   {
     title: 'Something nice',
-    subtitle: 'Ask me a quick clarifying question'
+    subtitle: 'Ask me a quick clarifying question',
+    dot: 'bg-sky-400',
+    hover: 'hover:border-sky-500/40 hover:bg-sky-950/15'
   }
 ];
 
@@ -1306,21 +1314,27 @@ export default function App() {
 
   return (
     <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
-      <header className="shrink-0 h-14 border-b border-zinc-800/70 bg-[#050507]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
+      <header className="relative shrink-0 h-14 border-b border-zinc-800/70 bg-[#07070c]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent"
+        />
         <div className="flex items-center gap-2.5">
-          <span className="h-7 w-7 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
+          <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-400/40 shadow-sm shadow-emerald-500/20 flex items-center justify-center text-[11px] font-extrabold text-emerald-300 select-none">
             G
           </span>
           <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
             <span className="text-zinc-100">twiggy</span>
-            <span className="text-emerald-400 ml-1">genie</span>
+            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+              genie
+            </span>
           </span>
         </div>
 
         <button
           type="button"
           onClick={() => void logout()}
-          className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d12] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition-all cursor-pointer"
+          className="h-9 px-3.5 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:bg-rose-950/25 hover:border-rose-500/40 text-xs font-medium text-zinc-300 hover:text-rose-200 flex items-center gap-1.5 transition-all cursor-pointer"
         >
           <svg
             viewBox="0 0 24 24"
@@ -1402,23 +1416,27 @@ export default function App() {
               <div className="relative max-w-[740px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[280px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[100px]"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[300px] w-[460px] rounded-full bg-emerald-500/[0.11] blur-[110px]"
                 />
-                <div className="relative inline-flex items-center gap-2 rounded-full border border-zinc-800/80 bg-[#0d0d12] px-3 py-1 text-[11px] text-zinc-400 mb-5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/3 left-1/3 h-[180px] w-[220px] rounded-full bg-amber-500/[0.06] blur-[90px]"
+                />
+                <div className="relative inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-950/20 px-3 py-1 text-[11px] text-zinc-300 mb-5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
                   <span>
-                    {user.city} · {DIET_LABELS[user.diet]} ·{' '}
-                    <span className="tabular-nums">₹{user.budget}</span>
+                    {user.city} · <span className="text-emerald-300">{DIET_LABELS[user.diet]}</span> ·{' '}
+                    <span className="tabular-nums text-amber-200">₹{user.budget}</span>
                     {user.allergens.length > 0 && (
                       <>
                         {' '}
-                        · <span className="text-red-400/90">No {user.allergens.join(', ')}</span>
+                        · <span className="text-rose-400">No {user.allergens.join(', ')}</span>
                       </>
                     )}
                     {contextCue && (
                       <>
                         {' '}
-                        · {contextCue.mealWindow.label}
+                        · <span className="text-teal-300">{contextCue.mealWindow.label}</span>
                         {contextCue.weather
                           ? ` (${contextCue.weather.temperatureC}°C ${contextCue.weather.condition})`
                           : ''}
@@ -1427,9 +1445,12 @@ export default function App() {
                   </span>
                 </div>
                 <h2 className="relative text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-50">
-                  What would you like to eat?
+                  What would you like to{' '}
+                  <span className="bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400 bg-clip-text text-transparent">
+                    eat?
+                  </span>
                 </h2>
-                <p className="relative mt-2.5 text-sm text-zinc-500 max-w-md">
+                <p className="relative mt-2.5 text-sm text-zinc-400 max-w-md">
                   Describe cravings, budget, or spice level — Genie checks safe menus over MCP before adding anything.
                 </p>
                 <div className="relative mt-8 w-full grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
@@ -1439,12 +1460,13 @@ export default function App() {
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="group h-full rounded-2xl border border-zinc-800/80 bg-[#0c0c11] hover:bg-[#111118] hover:border-emerald-500/35 p-4 transition-all text-left cursor-pointer disabled:opacity-50"
+                      className={`group h-full rounded-2xl border border-zinc-800/80 bg-[#0d0d13] ${item.hover} p-4 transition-all text-left cursor-pointer disabled:opacity-50`}
                     >
-                      <div className="text-sm font-medium text-zinc-100 group-hover:text-emerald-300 transition-colors">
-                        {item.title}
+                      <div className="flex items-center gap-2 text-sm font-medium text-zinc-100">
+                        <span className={`h-2 w-2 rounded-full ${item.dot} shrink-0`} />
+                        <span>{item.title}</span>
                       </div>
-                      <div className="mt-1 text-xs text-zinc-500">{item.subtitle}</div>
+                      <div className="mt-1 pl-4 text-xs text-zinc-500">{item.subtitle}</div>
                     </button>
                   ))}
                 </div>
@@ -1454,13 +1476,13 @@ export default function App() {
                 {messages.map((m) =>
                   m.role === 'user' ? (
                     <div key={m.id} className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-zinc-800/90 border border-zinc-700/40 px-4 py-2.5 text-sm leading-relaxed text-zinc-100 whitespace-pre-wrap">
+                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-emerald-950/75 via-emerald-950/45 to-zinc-900/95 border border-emerald-500/30 px-4 py-2.5 text-sm leading-relaxed text-zinc-50 whitespace-pre-wrap shadow-sm shadow-emerald-950/40">
                         {m.content}
                       </div>
                     </div>
                   ) : (
                     <div key={m.id} className="flex items-start gap-3">
-                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-[11px] font-extrabold text-emerald-400 select-none">
+                      <div className="mt-0.5 h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-400/40 shadow-sm shadow-emerald-500/20 flex items-center justify-center text-[11px] font-extrabold text-emerald-300 select-none">
                         G
                       </div>
                       <div className="min-w-0 flex-1 space-y-2.5">
@@ -1491,7 +1513,7 @@ export default function App() {
                                   disabled={streaming}
                                   aria-expanded={openPickerMsgId === m.id}
                                   onClick={() => void openDishPicker(m)}
-                                  className="h-8 px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/20 transition-all cursor-pointer"
+                                  className="h-8 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-500/25 transition-all cursor-pointer"
                                 >
                                   <svg
                                     viewBox="0 0 24 24"
@@ -1736,8 +1758,8 @@ export default function App() {
                   onClick={() => setRailTab('orders')}
                   className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                     railTab === 'orders'
-                      ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                      ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60 border border-transparent'
                   }`}
                 >
                   <span>Orders</span>
@@ -1755,8 +1777,8 @@ export default function App() {
                   }}
                   className={`flex-1 h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                     railTab === 'settings'
-                      ? 'bg-zinc-800/90 text-zinc-50 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                      ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-500/30 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60 border border-transparent'
                   }`}
                 >
                   <span>Settings</span>
