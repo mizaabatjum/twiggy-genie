@@ -2260,7 +2260,7 @@ export default function App() {
                     )}
                   </span>
                 </div>
-                <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+                <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-zinc-50">
                   What would you like to eat?
                 </h2>
                 <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-xl">
@@ -2270,7 +2270,7 @@ export default function App() {
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="h-8 px-3.5 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-xs text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
+                      className="tg-rim h-8 px-3.5 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 hover:-translate-y-px text-xs text-zinc-300 hover:text-zinc-100 transition-all duration-150 cursor-pointer disabled:opacity-50"
                     >
                       {item.title}
                     </button>
@@ -2303,7 +2303,24 @@ export default function App() {
                               <MarkdownMessage content={m.content} />
                             ) : (
                               <div className="text-sm text-zinc-400">
-                                {streaming ? 'Checking safe restaurants...' : ''}
+                                {streaming ? (
+                                  <span className="inline-flex items-center gap-2">
+                                    <span>Checking safe restaurants</span>
+                                    <span className="inline-flex items-center gap-1" aria-hidden="true">
+                                      <span className="tg-typing-dot" />
+                                      <span
+                                        className="tg-typing-dot"
+                                        style={{ animationDelay: '160ms' }}
+                                      />
+                                      <span
+                                        className="tg-typing-dot"
+                                        style={{ animationDelay: '320ms' }}
+                                      />
+                                    </span>
+                                  </span>
+                                ) : (
+                                  ''
+                                )}
                               </div>
                             )}
 
@@ -2382,7 +2399,7 @@ export default function App() {
                                       key={chip}
                                       type="button"
                                       onClick={() => void sendMessage(chip)}
-                                      className="h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+                                      className="tg-rim h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 hover:-translate-y-px text-[11px] text-zinc-300 hover:text-zinc-100 transition-all duration-150 cursor-pointer"
                                     >
                                       {chip}
                                     </button>
@@ -2430,10 +2447,10 @@ export default function App() {
                 if (voiceMode) exitVoiceMode();
                 void sendMessage(input);
               }}
-              className={`max-w-[760px] mx-auto flex items-center gap-2 rounded-full border pl-4 pr-1.5 py-1.5 transition-all ${
+              className={`tg-rim max-w-[760px] mx-auto flex items-center gap-2 rounded-full border pl-4 pr-1.5 py-1.5 transition-all duration-200 ${
                 voiceMode
-                  ? 'border-emerald-400/70 bg-emerald-950/20 ring-2 ring-emerald-500/20'
-                  : 'border-zinc-800/90 bg-[#0d0d12] focus-within:border-emerald-500/60 focus-within:ring-2 focus-within:ring-emerald-500/15'
+                  ? 'border-emerald-400/75 bg-emerald-950/20 ring-2 ring-emerald-500/20'
+                  : 'border-zinc-800/90 bg-[#0d0d12]/95 backdrop-blur focus-within:border-emerald-500/65 focus-within:ring-2 focus-within:ring-emerald-500/18'
               }`}
             >
               <input
@@ -2473,11 +2490,31 @@ export default function App() {
                     className="h-4 w-4"
                     aria-hidden="true"
                   >
-                    <line x1="4" y1="10" x2="4" y2="14" />
-                    <line x1="8" y1="6" x2="8" y2="18" />
-                    <line x1="12" y1="3" x2="12" y2="21" />
-                    <line x1="16" y1="7" x2="16" y2="17" />
-                    <line x1="20" y1="10" x2="20" y2="14" />
+                    <line
+                      x1="4" y1="10" x2="4" y2="14"
+                      className={voiceMode ? 'tg-wave-bar' : undefined}
+                      style={voiceMode ? { animationDelay: '0ms' } : undefined}
+                    />
+                    <line
+                      x1="8" y1="6" x2="8" y2="18"
+                      className={voiceMode ? 'tg-wave-bar' : undefined}
+                      style={voiceMode ? { animationDelay: '120ms' } : undefined}
+                    />
+                    <line
+                      x1="12" y1="3" x2="12" y2="21"
+                      className={voiceMode ? 'tg-wave-bar' : undefined}
+                      style={voiceMode ? { animationDelay: '240ms' } : undefined}
+                    />
+                    <line
+                      x1="16" y1="7" x2="16" y2="17"
+                      className={voiceMode ? 'tg-wave-bar' : undefined}
+                      style={voiceMode ? { animationDelay: '120ms' } : undefined}
+                    />
+                    <line
+                      x1="20" y1="10" x2="20" y2="14"
+                      className={voiceMode ? 'tg-wave-bar' : undefined}
+                      style={voiceMode ? { animationDelay: '0ms' } : undefined}
+                    />
                   </svg>
                 </button>
               )}
@@ -2796,7 +2833,7 @@ export default function App() {
             aria-modal="true"
             aria-label="Orders"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="tg-rim tg-modal-in w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -2896,7 +2933,7 @@ export default function App() {
             aria-modal="true"
             aria-label="Group Order"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="tg-rim tg-modal-in w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -3024,7 +3061,7 @@ export default function App() {
             aria-label="Preferences"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-4 space-y-2.5"
+            className="tg-rim tg-modal-in w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-4 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
@@ -3164,7 +3201,7 @@ export default function App() {
             aria-modal="true"
             aria-label="Select dishes to add to cart"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+            className="tg-rim tg-modal-in w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
