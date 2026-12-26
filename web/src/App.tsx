@@ -3547,16 +3547,16 @@ export default function App() {
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="space-y-1">
-                <label htmlFor="pref-city" className="block pl-0.5 text-xs font-medium text-zinc-400">
+                <label htmlFor="pref-city" className="block text-xs font-medium text-zinc-400">
                   City
                 </label>
                 <select
                   id="pref-city"
                   value={profileCity}
                   onChange={(e) => setProfileCity(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
                 >
                   {CITIES.map((c) => (
                     <option key={c} value={c}>
@@ -3567,14 +3567,28 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-diet" className="block pl-0.5 text-xs font-medium text-zinc-400">
+                <label htmlFor="pref-address" className="block text-xs font-medium text-zinc-400">
+                  Delivery address
+                </label>
+                <input
+                  id="pref-address"
+                  value={profileAddress}
+                  onChange={(e) => setProfileAddress(e.target.value)}
+                  required
+                  placeholder="Street, area, landmark"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="pref-diet" className="block text-xs font-medium text-zinc-400">
                   Diet
                 </label>
                 <select
                   id="pref-diet"
                   value={profileDiet}
                   onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
                 >
                   {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
                     <option key={d} value={d}>
@@ -3585,21 +3599,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-address" className="block pl-0.5 text-xs font-medium text-zinc-400">
-                  Delivery address
-                </label>
-                <input
-                  id="pref-address"
-                  value={profileAddress}
-                  onChange={(e) => setProfileAddress(e.target.value)}
-                  required
-                  placeholder="Street, area, landmark"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="pref-allergens" className="block pl-0.5 text-xs font-medium text-zinc-400">
+                <label htmlFor="pref-allergens" className="block text-xs font-medium text-zinc-400">
                   Allergens
                 </label>
                 <input
@@ -3607,12 +3607,12 @@ export default function App() {
                   value={profileAllergens}
                   onChange={(e) => setProfileAllergens(e.target.value)}
                   placeholder="Peanut, Egg, Dairy"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="pref-budget" className="block pl-0.5 text-xs font-medium text-zinc-400">
+                <label htmlFor="pref-budget" className="block text-xs font-medium text-zinc-400">
                   Default budget (₹)
                 </label>
                 <input
@@ -3621,7 +3621,7 @@ export default function App() {
                   min="1"
                   value={profileBudget}
                   onChange={(e) => setProfileBudget(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
             </div>
