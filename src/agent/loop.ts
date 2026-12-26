@@ -12,7 +12,7 @@ import {
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
 const GEMINI_OPENAI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-const MAX_TOOL_STEPS = 8;
+const MAX_TOOL_STEPS = 12;
 
 export type LlmProvider = 'gemini';
 

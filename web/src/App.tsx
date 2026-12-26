@@ -1117,7 +1117,7 @@ export default function App() {
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-zinc-100">Cart</h3>
                 <span className="text-xs text-zinc-500 tabular-nums">
-                  {cart?.itemCount ?? 0} items
+                  {cart?.itemCount ?? 0} {(cart?.itemCount ?? 0) === 1 ? 'item' : 'items'}
                 </span>
               </div>
 
@@ -1323,7 +1323,7 @@ export default function App() {
                           {g.restaurantName}
                         </span>
                         <span className="tabular-nums text-zinc-400 shrink-0">
-                          {g.status} · {g.itemCount} items
+                          {g.status} · {g.itemCount} {g.itemCount === 1 ? 'item' : 'items'}
                         </span>
                       </div>
                       {g.items.length > 0 && (
