@@ -341,8 +341,8 @@ function getFollowUpSuggestions(
     return chips.slice(0, 3);
   }
 
-  if (text.trim().endsWith('?')) {
-    return ['Spicy veg under ₹300', 'Quick and light meal', 'Something sweet'];
+  if (msg.traces.length === 0 && dishes.length === 0 && !hasCartItems && !hasActiveOrder) {
+    return [];
   }
   return ['Spicy under ₹300', 'Fastest delivery nearby', 'Something sweet for dessert'];
 }
