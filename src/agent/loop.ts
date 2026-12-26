@@ -918,12 +918,22 @@ export async function runGenieAgent(params: {
         const titleUserId = params.user.id;
         const titleMessage = params.message;
         const titleReply = finalReply;
+        const fallbackTitle = deriveThreadTitle(titleMessage);
         void (async () => {
           try {
             const smartTitle = await generateSmartThreadTitle(llm, titleMessage, titleReply);
+            if (smartTitle === fallbackTitle) return;
             await params.db.execute(
-              `UPDATE chat_threads SET title = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
-              [smartTitle, new Date().toISOString(), titleThreadId, titleUserId]
+              `UPDATE chat_threads SET title = $1, updated_at = $2
+               WHERE id = $3 AND user_id = $4 AND (title = $5 OR title = $6)`,
+              [
+                smartTitle,
+                new Date().toISOString(),
+                titleThreadId,
+                titleUserId,
+                fallbackTitle,
+                DEFAULT_THREAD_TITLE
+              ]
             );
           } catch {
             // Best-effort background title upgrade; fallback title is already saved.

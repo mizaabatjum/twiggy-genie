@@ -831,11 +831,17 @@ export default function App() {
       voiceModeRef.current = false;
       recognitionRef.current?.stop();
       if (supportsVoiceOutput) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-    }
+        window.speechSynthesis.cancel();
+        setSpeakingMsgId(null);
+      }
     };
   }, [supportsVoiceOutput]);
+
+  useEffect(() => {
+    if (!supportsVoiceOutput) return;
+    window.speechSynthesis.cancel();
+    setSpeakingMsgId(null);
+  }, [activeThreadId, supportsVoiceOutput]);
 
   useEffect(() => {
     if (messages.length > 0 && isNearBottom) {
