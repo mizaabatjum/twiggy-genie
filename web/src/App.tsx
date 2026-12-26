@@ -1989,7 +1989,7 @@ export default function App() {
               </div>
             )}
 
-              <div className="flex-1 flex flex-col gap-3 p-3">
+              <div className="flex-1 flex flex-col gap-3 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <section
                   className={`rounded-2xl border border-zinc-800/75 bg-[#0d0d13] p-4 flex flex-col ${
                     !cart || cart.items.length === 0 ? 'flex-1 min-h-[140px]' : 'shrink-0'
@@ -2254,7 +2254,7 @@ export default function App() {
                 >
                   <div className="flex items-center justify-between mb-3 shrink-0">
                     <h3 className="text-sm font-semibold text-zinc-100">Group Order</h3>
-                    {cart?.restaurantId && (
+                    {cart?.restaurantId ? (
                       <button
                         type="button"
                         onClick={() => void startGroupOrder()}
@@ -2262,23 +2262,12 @@ export default function App() {
                       >
                         Start link
                       </button>
+                    ) : (
+                      <span className="text-xs text-zinc-500 tabular-nums">
+                        {groupOrders.length}
+                      </span>
                     )}
                   </div>
-
-                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mb-3 shrink-0">
-                    <input
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value)}
-                      placeholder="grp_invite_code"
-                      className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
-                    >
-                      Join
-                    </button>
-                  </form>
 
                   {groupOrders.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center text-center px-2">
@@ -2335,6 +2324,21 @@ export default function App() {
                       ))}
                     </div>
                   )}
+
+                  <form onSubmit={(e) => void joinGroupOrder(e)} className="flex gap-2 mt-3 shrink-0">
+                    <input
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value)}
+                      placeholder="grp_invite_code"
+                      className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-800 bg-[#050507] px-2.5 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/70 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
+                    >
+                      Join
+                    </button>
+                  </form>
                 </section>
               </div>
               </div>
