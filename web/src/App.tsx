@@ -205,6 +205,31 @@ function summarizeToolGroup(traces: ToolTrace[]): string {
   return joined.charAt(0).toUpperCase() + joined.slice(1);
 }
 
+function getStreamingStatus(traces: ToolTrace[]): string {
+  const last = traces[traces.length - 1];
+  if (!last || last.isError) return 'Thinking';
+  switch (last.tool) {
+    case 'search_restaurants':
+      return 'Searching open restaurants';
+    case 'get_menu':
+      return 'Checking menu & allergens';
+    case 'add_to_cart':
+      return 'Updating your cart';
+    case 'view_cart':
+      return 'Reviewing your cart';
+    case 'preview_order':
+      return 'Checking order & safety locks';
+    case 'place_order':
+      return 'Placing your order';
+    case 'track_order':
+      return 'Checking live order status';
+    case 'cancel_order':
+      return 'Cancelling your order';
+    default:
+      return 'Putting together your picks';
+  }
+}
+
 function extractRestaurantIdsFromTraces(traces: ToolTrace[]): string[] {
   const ids = new Set<string>();
   for (const t of traces) {
@@ -2485,7 +2510,7 @@ export default function App() {
                               <div className="text-sm text-zinc-400">
                                 {streaming ? (
                                   <span className="inline-flex items-center gap-2">
-                                    <span>Thinking</span>
+                                    <span>{getStreamingStatus(m.traces)}</span>
                                     <span className="inline-flex items-center gap-1" aria-hidden="true">
                                       <span className="tg-typing-dot" />
                                       <span
