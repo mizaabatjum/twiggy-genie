@@ -554,6 +554,7 @@ export default function App() {
   const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
   const [threadsError, setThreadsError] = useState('');
   const [threadsBusy, setThreadsBusy] = useState(false);
+  const [leftRailOpen, setLeftRailOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
 
   const speechWin: SpeechRecognitionWindow = window;
@@ -716,7 +717,8 @@ export default function App() {
       !accountModalOpen &&
       !preferencesModalOpen &&
       !groupOrderModalOpen &&
-      !threadsMenuOpen
+      !threadsMenuOpen &&
+      !leftRailOpen
     ) {
       return;
     }
@@ -728,6 +730,7 @@ export default function App() {
         setPreferencesModalOpen(false);
         setGroupOrderModalOpen(false);
         setThreadsMenuOpen(false);
+        setLeftRailOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -738,7 +741,8 @@ export default function App() {
     accountModalOpen,
     preferencesModalOpen,
     groupOrderModalOpen,
-    threadsMenuOpen
+    threadsMenuOpen,
+    leftRailOpen
   ]);
 
   useEffect(() => {
@@ -978,6 +982,7 @@ export default function App() {
       setOpenPickerMsgId(null);
       setThreadsTab('active');
       setThreadsMenuOpen(false);
+      setLeftRailOpen(false);
     } catch {
       setThreadsError('Network error while creating thread.');
     } finally {
@@ -990,6 +995,7 @@ export default function App() {
     setThreadsError('');
     setActiveThreadId(thread.id);
     setThreadsMenuOpen(false);
+    setLeftRailOpen(false);
     await loadThreadMessages(thread.id);
   };
 
@@ -1804,28 +1810,204 @@ export default function App() {
   }
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
-      <header className="relative shrink-0 h-14 bg-transparent px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none shrink-0">
+    <div className="h-dvh overflow-hidden flex bg-[#050507] text-zinc-100 relative">
+      {leftRailOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setLeftRailOpen(false)}
+          className="xl:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+        />
+      )}
+
+      <aside
+        aria-label="Navigation sidebar"
+        className={`${
+          leftRailOpen ? 'flex' : 'hidden'
+        } xl:flex fixed xl:relative inset-y-0 left-0 z-40 xl:z-auto flex-col w-[min(268px,86vw)] xl:w-[256px] shrink-0 border-r border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl xl:shadow-none`}
+      >
+        <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+          <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
             <span className="text-zinc-100">twiggy</span>
             <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
               genie
             </span>
           </span>
 
-          <div ref={threadsMenuRef} className="relative min-w-0">
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              aria-expanded={threadsMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => {
-                setAccountMenuOpen(false);
-                setThreadsError('');
-                setThreadsMenuOpen((v) => !v);
-              }}
-              className="h-8 pl-2.5 pr-2 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors cursor-pointer max-w-[160px] sm:max-w-[220px]"
+              disabled={threadsBusy || streaming}
+              onClick={() => void handleCreateThread()}
+              aria-label="New thread"
+              title="New thread"
+              className="h-8 w-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-emerald-300 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14" />
+                <path d="M5 12h14" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLeftRailOpen(false)}
+              aria-label="Close navigation sidebar"
+              className="xl:hidden h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="px-3 pb-2 shrink-0">
+          <div className="grid grid-cols-2 rounded-xl bg-[#050507] p-0.5">
+            <button
+              type="button"
+              onClick={() => setThreadsTab('active')}
+              className={`h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                threadsTab === 'active'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              Active ({threads.filter((t) => t.status === 'active').length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setThreadsTab('archived')}
+              className={`h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                threadsTab === 'archived'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              Archived ({threads.filter((t) => t.status === 'archived').length})
+            </button>
+          </div>
+        </div>
+
+        {threadsError && (
+          <div className="mx-3 mb-2 shrink-0 rounded-xl border border-red-500/30 bg-red-950/25 px-3 py-2 text-[11px] text-red-200">
+            {threadsError}
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
+          {(() => {
+            const visibleThreads = threads.filter((t) => t.status === threadsTab);
+            if (visibleThreads.length === 0) {
+              return (
+                <div className="px-3 py-6 text-center text-xs text-zinc-600">
+                  {threadsTab === 'active'
+                    ? 'No active threads yet.'
+                    : 'No archived threads.'}
+                </div>
+              );
+            }
+            return visibleThreads.map((t) => {
+              const isActive = t.id === activeThreadId;
+              return (
+                <div
+                  key={t.id}
+                  className={`group rounded-xl px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
+                    isActive
+                      ? 'bg-zinc-800/80 text-zinc-50'
+                      : 'hover:bg-zinc-900/80 text-zinc-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectThread(t)}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <div className="text-xs font-medium truncate">{t.title}</div>
+                    <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
+                      {t.messageCount} {t.messageCount === 1 ? 'message' : 'messages'}
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={threadsBusy}
+                      onClick={() => void handleToggleArchiveThread(t)}
+                      aria-label={
+                        t.status === 'archived'
+                          ? `Unarchive ${t.title}`
+                          : `Archive ${t.title}`
+                      }
+                      title={t.status === 'archived' ? 'Unarchive' : 'Archive'}
+                      className="h-7 w-7 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      >
+                        <rect width="20" height="5" x="2" y="3" rx="1" />
+                        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                        <path d="M10 12h4" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={threadsBusy}
+                      onClick={() => void handleDeleteThread(t)}
+                      aria-label={`Delete ${t.title}`}
+                      title="Delete"
+                      className="h-7 w-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              );
+            });
+          })()}
+        </div>
+
+        <div className="shrink-0 p-3 space-y-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            aria-expanded={groupOrderModalOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              setLeftRailOpen(false);
+              setGroupOrderError('');
+              setGroupOrderModalOpen(true);
+            }}
+            className="w-full h-9 px-3 rounded-xl text-left text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-900 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -1833,13 +2015,74 @@ export default function App() {
                 strokeWidth="1.9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="h-3.5 w-3.5 text-zinc-400 shrink-0"
+                className="h-3.5 w-3.5 text-zinc-400"
                 aria-hidden="true"
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
               </svg>
-              <span className="truncate">
-                {threads.find((t) => t.id === activeThreadId)?.title || 'Threads'}
+              <span>Group Order</span>
+            </span>
+            {groupOrders.some((g) => g.status === 'OPEN') && (
+              <span className="text-[10px] font-semibold tabular-nums text-emerald-300">
+                {groupOrders.filter((g) => g.status === 'OPEN').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAccountMenuOpen(false);
+              setLeftRailOpen(false);
+              setProfileError('');
+              setProfileSaved(false);
+              if (user) syncProfileForm(user);
+              setPreferencesModalOpen(true);
+            }}
+            className="w-full h-9 px-3 rounded-xl text-left text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-900 flex items-center gap-2.5 transition-colors cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 text-zinc-400"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
+            </svg>
+            <span>Preferences</span>
+          </button>
+
+          <div ref={accountMenuRef} className="relative pt-1">
+            <button
+              type="button"
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setAccountMenuOpen((v) => !v)}
+              className="w-full h-10 px-3 rounded-xl bg-[#0d0d13] hover:bg-zinc-900 border border-zinc-800/80 text-xs font-medium text-zinc-200 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 text-zinc-400 shrink-0"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M20 21a8 8 0 0 0-16 0" />
+                </svg>
+                <span className="truncate">{user.name || 'Account'}</span>
               </span>
               <svg
                 viewBox="0 0 24 24"
@@ -1848,336 +2091,116 @@ export default function App() {
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={`h-3 w-3 text-zinc-500 shrink-0 transition-transform ${
-                  threadsMenuOpen ? 'rotate-180' : ''
+                className={`h-3.5 w-3.5 text-zinc-500 shrink-0 transition-transform ${
+                  accountMenuOpen ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               >
-                <path d="m6 9 6 6 6-6" />
+                <path d="m18 15-6-6-6 6" />
               </svg>
             </button>
 
-            {threadsMenuOpen && (
+            {accountMenuOpen && (
               <div
                 role="menu"
-                className="absolute left-0 mt-2 w-[min(320px,90vw)] rounded-2xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/70 p-2 z-50 space-y-2"
+                className="absolute left-0 right-0 bottom-full mb-2 rounded-2xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/70 p-1.5 z-50 space-y-1"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg bg-[#07070b] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setThreadsTab('active')}
-                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                        threadsTab === 'active'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-500 hover:text-zinc-300'
-                      }`}
-                    >
-                      Active ({threads.filter((t) => t.status === 'active').length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setThreadsTab('archived')}
-                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                        threadsTab === 'archived'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-500 hover:text-zinc-300'
-                      }`}
-                    >
-                      Archived ({threads.filter((t) => t.status === 'archived').length})
-                    </button>
+                <div className="px-3 py-2.5 rounded-xl bg-[#07070b]">
+                  <div className="text-xs font-semibold text-zinc-100 truncate">
+                    {user.name || 'Twiggy Foodie'}
                   </div>
+                  <div className="mt-0.5 text-[11px] font-mono text-zinc-500 truncate">
+                    {user.email}
+                  </div>
+                </div>
 
-                  <button
-                    type="button"
-                    disabled={threadsBusy || streaming}
-                    onClick={() => void handleCreateThread()}
-                    className="h-7 px-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setLeftRailOpen(false);
+                    openAccountModal('email');
+                  }}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3.5 w-3.5 text-zinc-400"
+                    aria-hidden="true"
                   >
-                    + New
-                  </button>
-                </div>
+                    <rect width="18" height="11" x="3" y="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  <span>Account & security</span>
+                </button>
 
-                {threadsError && (
-                  <div className="rounded-xl border border-red-500/30 bg-red-950/25 px-3 py-2 text-[11px] text-red-200">
-                    {threadsError}
-                  </div>
-                )}
-
-                {(() => {
-                  const visibleThreads = threads.filter((t) => t.status === threadsTab);
-                  if (visibleThreads.length === 0) {
-                    return (
-                      <div className="px-3 py-5 text-center text-xs text-zinc-500">
-                        {threadsTab === 'active'
-                          ? 'No active threads yet.'
-                          : 'No archived threads.'}
-                      </div>
-                    );
-                  }
-                  return (
-                    <div className="max-h-72 overflow-y-auto space-y-1">
-                      {visibleThreads.map((t) => {
-                        const isActive = t.id === activeThreadId;
-                        return (
-                          <div
-                            key={t.id}
-                            className={`group rounded-xl px-2.5 py-2 flex items-center gap-2 transition-colors ${
-                              isActive
-                                ? 'bg-zinc-800/80 text-zinc-50'
-                                : 'bg-[#07070b] hover:bg-zinc-900 text-zinc-300'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => void handleSelectThread(t)}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              <div className="text-xs font-medium truncate">{t.title}</div>
-                              <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
-                                {t.messageCount}{' '}
-                                {t.messageCount === 1 ? 'message' : 'messages'}
-                              </div>
-                            </button>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={threadsBusy}
-                                onClick={() => void handleToggleArchiveThread(t)}
-                                aria-label={
-                                  t.status === 'archived'
-                                    ? `Unarchive ${t.title}`
-                                    : `Archive ${t.title}`
-                                }
-                                title={t.status === 'archived' ? 'Unarchive' : 'Archive'}
-                                className="h-7 w-7 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                              >
-                                <svg
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.9"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                >
-                                  <rect width="20" height="5" x="2" y="3" rx="1" />
-                                  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
-                                  <path d="M10 12h4" />
-                                </svg>
-                              </button>
-
-                              <button
-                                type="button"
-                                disabled={threadsBusy}
-                                onClick={() => void handleDeleteThread(t)}
-                                aria-label={`Delete ${t.title}`}
-                                title="Delete"
-                                className="h-7 w-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                              >
-                                <svg
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.9"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M3 6h18" />
-                                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                                </svg>
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void logout()}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-300 hover:bg-rose-950/35 hover:text-rose-200 flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3.5 w-3.5 text-zinc-400"
+                    aria-hidden="true"
+                  >
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <polyline points="16 17 21 12 16 7" />
+                    <line x1="21" x2="9" y1="12" y2="12" />
+                  </svg>
+                  <span>Log out</span>
+                </button>
               </div>
             )}
           </div>
         </div>
+      </aside>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={groupOrderModalOpen}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setAccountMenuOpen(false);
-              setGroupOrderError('');
-              setGroupOrderModalOpen(true);
-            }}
-            className="h-9 px-3 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5 text-zinc-400"
-              aria-hidden="true"
-            >
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-            <span>Group Order</span>
-            {groupOrders.some((g) => g.status === 'OPEN') && (
-              <span className="ml-0.5 text-[10px] font-semibold tabular-nums text-emerald-300">
-                {groupOrders.filter((g) => g.status === 'OPEN').length}
-              </span>
-            )}
-          </button>
-
-          <div ref={accountMenuRef} className="relative">
-          <button
-            type="button"
-            aria-expanded={accountMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => setAccountMenuOpen((v) => !v)}
-            className="h-9 pl-3 pr-2.5 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5 text-zinc-400"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M20 21a8 8 0 0 0-16 0" />
-            </svg>
-            <span className="max-w-[120px] truncate">{user.name || 'Account'}</span>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`h-3.5 w-3.5 text-zinc-500 transition-transform ${
-                accountMenuOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-
-          {accountMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 mt-2 w-60 rounded-2xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/70 p-1.5 z-50 space-y-1"
-            >
-              <div className="px-3 py-2.5 rounded-xl bg-[#07070b]">
-                <div className="text-xs font-semibold text-zinc-100 truncate">
-                  {user.name || 'Twiggy Foodie'}
-                </div>
-                <div className="mt-0.5 text-[11px] font-mono text-zinc-500 truncate">
-                  {user.email}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setAccountMenuOpen(false);
-                  setProfileError('');
-                  setProfileSaved(false);
-                  if (user) syncProfileForm(user);
-                  setPreferencesModalOpen(true);
-                }}
-                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3.5 w-3.5 text-zinc-400"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" />
-                </svg>
-                <span>Preferences</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => openAccountModal('email')}
-                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3.5 w-3.5 text-zinc-400"
-                  aria-hidden="true"
-                >
-                  <rect width="18" height="11" x="3" y="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                <span>Account & security</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void logout()}
-                className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-300 hover:bg-rose-950/35 hover:text-rose-200 flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3.5 w-3.5 text-zinc-400"
-                  aria-hidden="true"
-                >
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                  <polyline points="16 17 21 12 16 7" />
-                  <line x1="21" x2="9" y1="12" y2="12" />
-                </svg>
-                <span>Log out</span>
-              </button>
-            </div>
-          )}
-          </div>
-        </div>
-      </header>
-
-      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+      <div className="flex-1 min-w-0 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
+          <div className="xl:hidden absolute top-3 left-3 sm:left-4 z-10 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLeftRailOpen((v) => !v)}
+              aria-expanded={leftRailOpen}
+              aria-label={leftRailOpen ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'}
+              title={leftRailOpen ? 'Hide threads & menu' : 'Show threads & menu'}
+              className="h-10 w-10 rounded-xl border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M9 3v18" />
+              </svg>
+            </button>
+          </div>
+
           <div className="lg:hidden absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Collapse side panel' : 'Expand side panel'}
-              title={railOpen ? 'Hide Orders & Settings' : 'Show Orders & Settings'}
+              title={railOpen ? 'Hide Cart & Orders' : 'Show Cart & Orders'}
               className="h-10 w-10 rounded-xl border border-zinc-800/80 bg-[#0c0c11]/90 backdrop-blur hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
             >
               <svg
