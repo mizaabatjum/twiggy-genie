@@ -499,9 +499,7 @@ export default function App() {
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [railTab, setRailTab] = useState<RailTab>('orders');
-  const [railOpen, setRailOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
+  const [railOpen, setRailOpen] = useState<boolean>(false);
 
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
@@ -1457,7 +1455,7 @@ export default function App() {
 
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
-          <div className="absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
+          <div className="lg:hidden absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
@@ -1713,13 +1711,17 @@ export default function App() {
         </main>
 
         {railOpen && (
-          <Fragment>
-            <div
-              aria-hidden="true"
-              onClick={() => setRailOpen(false)}
-              className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
-            />
-            <aside className="fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none">
+          <div
+            aria-hidden="true"
+            onClick={() => setRailOpen(false)}
+            className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+          />
+        )}
+        <aside
+          className={`${
+            railOpen ? 'flex' : 'hidden'
+          } lg:flex fixed lg:relative inset-y-0 right-0 z-40 lg:z-auto flex-col w-[min(360px,92vw)] lg:w-[360px] shrink-0 border-l border-zinc-800/70 bg-[#09090d] min-h-0 shadow-2xl lg:shadow-none`}
+        >
               <div className="shrink-0 h-12 px-3 pt-2 flex items-center gap-1.5 bg-[#09090d]">
                 <button
                   type="button"
@@ -2154,8 +2156,6 @@ export default function App() {
             )}
               </div>
             </aside>
-          </Fragment>
-        )}
       </div>
 
       {openPickerMsgId && (
