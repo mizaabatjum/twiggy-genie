@@ -681,6 +681,8 @@ export default function App() {
   const openPickerMsgId = overlay.modal?.kind === 'picker' ? overlay.modal.msgId : null;
   const accountMenuOpen = overlay.menu === 'account';
 
+  const [profileTab, setProfileTab] = useState<'details' | 'diet'>('details');
+  const [profileName, setProfileName] = useState('');
   const [profileAddress, setProfileAddress] = useState('');
   const [profileCity, setProfileCity] = useState('Bengaluru');
   const [profileDiet, setProfileDiet] = useState<Diet>('veg');
@@ -750,6 +752,7 @@ export default function App() {
       .join(', ');
 
   const syncProfileForm = (u: User) => {
+    setProfileName(u.name);
     setProfileAddress(u.address);
     setProfileCity(u.city);
     setProfileDiet(u.diet);
@@ -1773,12 +1776,25 @@ export default function App() {
     setSideError('');
     setProfileError('');
     setProfileSaved(false);
+    const trimmedName = profileName.trim();
+    const trimmedAddress = profileAddress.trim();
+    if (!trimmedName) {
+      setProfileTab('details');
+      setProfileError('Name cannot be empty.');
+      return;
+    }
+    if (!trimmedAddress) {
+      setProfileTab('details');
+      setProfileError('Delivery address cannot be empty.');
+      return;
+    }
     try {
       const res = await fetch('/api/profile', {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify({
-          address: profileAddress.trim(),
+          name: trimmedName,
+          address: trimmedAddress,
           city: profileCity,
           diet: profileDiet,
           allergens: profileAllergens
@@ -2361,6 +2377,7 @@ export default function App() {
                     dispatchOverlay({ type: 'CLOSE_DRAWER', drawer: 'leftRail' });
                     setProfileError('');
                     setProfileSaved(false);
+                    setProfileTab('details');
                     if (user) syncProfileForm(user);
                     dispatchOverlay({ type: 'OPEN_MODAL', modal: { kind: 'preferences' } });
                   }}
@@ -3547,84 +3564,133 @@ export default function App() {
               </div>
             )}
 
-            <div className="space-y-2.5">
-              <div className="space-y-1">
-                <label htmlFor="pref-city" className="block text-xs font-medium text-zinc-400">
-                  City
-                </label>
-                <select
-                  id="pref-city"
-                  value={profileCity}
-                  onChange={(e) => setProfileCity(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
-                >
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="pref-address" className="block text-xs font-medium text-zinc-400">
-                  Delivery address
-                </label>
-                <input
-                  id="pref-address"
-                  value={profileAddress}
-                  onChange={(e) => setProfileAddress(e.target.value)}
-                  required
-                  placeholder="Street, area, landmark"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="pref-diet" className="block text-xs font-medium text-zinc-400">
-                  Diet
-                </label>
-                <select
-                  id="pref-diet"
-                  value={profileDiet}
-                  onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
-                >
-                  {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                    <option key={d} value={d}>
-                      {DIET_LABELS[d]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="pref-allergens" className="block text-xs font-medium text-zinc-400">
-                  Allergens
-                </label>
-                <input
-                  id="pref-allergens"
-                  value={profileAllergens}
-                  onChange={(e) => setProfileAllergens(e.target.value)}
-                  placeholder="Peanut, Egg, Dairy"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="pref-budget" className="block text-xs font-medium text-zinc-400">
-                  Default budget (₹)
-                </label>
-                <input
-                  id="pref-budget"
-                  type="number"
-                  min="1"
-                  value={profileBudget}
-                  onChange={(e) => setProfileBudget(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
-                />
-              </div>
+            <div
+              role="tablist"
+              aria-label="Profile sections"
+              className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-[#050507] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileTab === 'details'}
+                onClick={() => setProfileTab('details')}
+                className={`h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  profileTab === 'details'
+                    ? 'bg-zinc-800 text-zinc-50 shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Details
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileTab === 'diet'}
+                onClick={() => setProfileTab('diet')}
+                className={`h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  profileTab === 'diet'
+                    ? 'bg-zinc-800 text-zinc-50 shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Diet & Budget
+              </button>
             </div>
+
+            {profileTab === 'details' ? (
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <label htmlFor="pref-name" className="block text-xs font-medium text-zinc-400">
+                    Name
+                  </label>
+                  <input
+                    id="pref-name"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    placeholder="Your name"
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pref-city" className="block text-xs font-medium text-zinc-400">
+                    City
+                  </label>
+                  <select
+                    id="pref-city"
+                    value={profileCity}
+                    onChange={(e) => setProfileCity(e.target.value)}
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pref-address" className="block text-xs font-medium text-zinc-400">
+                    Delivery address
+                  </label>
+                  <input
+                    id="pref-address"
+                    value={profileAddress}
+                    onChange={(e) => setProfileAddress(e.target.value)}
+                    placeholder="Street, area, landmark"
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <label htmlFor="pref-diet" className="block text-xs font-medium text-zinc-400">
+                    Diet
+                  </label>
+                  <select
+                    id="pref-diet"
+                    value={profileDiet}
+                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-2.5 text-left text-xs leading-normal text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  >
+                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DIET_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pref-allergens" className="block text-xs font-medium text-zinc-400">
+                    Allergens
+                  </label>
+                  <input
+                    id="pref-allergens"
+                    value={profileAllergens}
+                    onChange={(e) => setProfileAllergens(e.target.value)}
+                    placeholder="Peanut, Egg, Dairy"
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pref-budget" className="block text-xs font-medium text-zinc-400">
+                    Default budget (₹)
+                  </label>
+                  <input
+                    id="pref-budget"
+                    type="number"
+                    min="1"
+                    value={profileBudget}
+                    onChange={(e) => setProfileBudget(e.target.value)}
+                    className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-left text-xs leading-normal text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl bg-[#07070b] p-2.5 space-y-1">
               <div className="text-xs font-medium text-zinc-300">Always enforced in code</div>
