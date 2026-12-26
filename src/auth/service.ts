@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import { CITY_CENTERS, type Diet, type User } from '../types.js';
 
 export const VALID_DIETS: readonly Diet[] = ['veg', 'jain', 'eggetarian', 'nonveg'];
@@ -228,22 +228,21 @@ function rowToUser(row: UserRow): User {
     name: row.name,
     city: row.city,
     address: row.address,
-    lat: row.lat,
-    lng: row.lng,
+    lat: Number(row.lat),
+    lng: Number(row.lng),
     diet: row.diet,
     allergens: parseAllergensJson(row.allergens_json),
-    budget: row.budget,
-    isEval: row.is_eval === 1,
+    budget: Number(row.budget),
+    isEval: Number(row.is_eval) === 1,
     createdAt: row.created_at
   };
 }
 
-function issueToken(db: DatabaseSync, userId: string): string {
+async function issueToken(db: DbClient, userId: string): Promise<string> {
   const token = generateToken();
-  db.prepare('INSERT INTO auth_tokens (token, user_id, created_at) VALUES (?, ?, ?)').run(
-    token,
-    userId,
-    new Date().toISOString()
+  await db.execute(
+    'INSERT INTO auth_tokens (token, user_id, created_at) VALUES ($1, $2, $3)',
+    [token, userId, new Date().toISOString()]
   );
   return token;
 }
@@ -255,49 +254,47 @@ export function extractBearerToken(authHeader: string | string[] | undefined): s
   return match ? match[1] : null;
 }
 
-export function getUserById(db: DatabaseSync, userId: string): User | null {
-  const row = db
-    .prepare(
-      `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
-       FROM users WHERE id = ?`
-    )
-    .get(userId) as UserRow | undefined;
+export async function getUserById(db: DbClient, userId: string): Promise<User | null> {
+  const row = await db.queryOne<UserRow>(
+    `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
+     FROM users WHERE id = $1`,
+    [userId]
+  );
   return row ? rowToUser(row) : null;
 }
 
-export function getUserByToken(db: DatabaseSync, token: string): User | null {
+export async function getUserByToken(db: DbClient, token: string): Promise<User | null> {
   if (!token) return null;
-  const row = db
-    .prepare(
-      `SELECT u.id, u.email, u.password_hash, u.name, u.city, u.address, u.lat, u.lng,
-              u.diet, u.allergens_json, u.budget, u.is_eval, u.created_at
-       FROM auth_tokens t
-       JOIN users u ON u.id = t.user_id
-       WHERE t.token = ?`
-    )
-    .get(token) as UserRow | undefined;
+  const row = await db.queryOne<UserRow>(
+    `SELECT u.id, u.email, u.password_hash, u.name, u.city, u.address, u.lat, u.lng,
+            u.diet, u.allergens_json, u.budget, u.is_eval, u.created_at
+     FROM auth_tokens t
+     JOIN users u ON u.id = t.user_id
+     WHERE t.token = $1`,
+    [token]
+  );
   return row ? rowToUser(row) : null;
 }
 
-export function requireUser(
-  db: DatabaseSync,
+export async function requireUser(
+  db: DbClient,
   authHeader: string | string[] | undefined
-): { user: User; token: string } {
+): Promise<{ user: User; token: string }> {
   const token = extractBearerToken(authHeader);
   if (!token) {
     throw new AuthError(401, 'UNAUTHORIZED', 'Missing or malformed Bearer token');
   }
-  const user = getUserByToken(db, token);
+  const user = await getUserByToken(db, token);
   if (!user) {
     throw new AuthError(401, 'UNAUTHORIZED', 'Invalid or revoked Bearer token');
   }
   return { user, token };
 }
 
-export function createEvalToken(
-  db: DatabaseSync,
+export async function createEvalToken(
+  db: DbClient,
   input: EvalTokenInput = {}
-): { token: string; user: User } {
+): Promise<{ token: string; user: User }> {
   const diet = normalizeDiet(input.diet, 'veg');
   const allergens = normalizeAllergens(input.allergens);
   const budget = normalizeBudget(input.budget, 500);
@@ -316,36 +313,24 @@ export function createEvalToken(
   const createdAt = new Date().toISOString();
   const passwordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-  ).run(
-    id,
-    email,
-    passwordHash,
-    name,
-    city,
-    address,
-    lat,
-    lng,
-    diet,
-    JSON.stringify(allergens),
-    budget,
-    createdAt
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
+    [id, email, passwordHash, name, city, address, lat, lng, diet, JSON.stringify(allergens), budget, createdAt]
   );
 
-  const token = issueToken(db, id);
-  const user = getUserById(db, id);
+  const token = await issueToken(db, id);
+  const user = await getUserById(db, id);
   if (!user) {
     throw new AuthError(500, 'USER_CREATE_FAILED', 'Failed to load created eval user');
   }
   return { token, user };
 }
 
-export function signupUser(
-  db: DatabaseSync,
+export async function signupUser(
+  db: DbClient,
   input: SignupInput
-): { token: string; user: User } {
+): Promise<{ token: string; user: User }> {
   const email = normalizeEmail(input.email);
   const password = normalizePassword(input.password);
   const diet = normalizeDiet(input.diet, 'veg');
@@ -353,9 +338,10 @@ export function signupUser(
   const budget = normalizeBudget(input.budget, 500);
   const { city, lat, lng } = resolveCityAndCoords(input.city, input.lat, input.lng, 'Bengaluru');
 
-  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email) as
-    | { id: string }
-    | undefined;
+  const existing = await db.queryOne<{ id: string }>(
+    'SELECT id FROM users WHERE LOWER(email) = $1',
+    [email]
+  );
   if (existing) {
     throw new AuthError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
   }
@@ -373,66 +359,53 @@ export function signupUser(
   const createdAt = new Date().toISOString();
   const passwordHash = hashPassword(password);
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-  ).run(
-    id,
-    email,
-    passwordHash,
-    name,
-    city,
-    address,
-    lat,
-    lng,
-    diet,
-    JSON.stringify(allergens),
-    budget,
-    createdAt
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12)`,
+    [id, email, passwordHash, name, city, address, lat, lng, diet, JSON.stringify(allergens), budget, createdAt]
   );
 
-  const token = issueToken(db, id);
-  const user = getUserById(db, id);
+  const token = await issueToken(db, id);
+  const user = await getUserById(db, id);
   if (!user) {
     throw new AuthError(500, 'USER_CREATE_FAILED', 'Failed to load created user');
   }
   return { token, user };
 }
 
-export function loginUser(
-  db: DatabaseSync,
+export async function loginUser(
+  db: DbClient,
   input: LoginInput
-): { token: string; user: User } {
+): Promise<{ token: string; user: User }> {
   const email = normalizeEmail(input.email);
   if (typeof input.password !== 'string' || input.password.length === 0) {
     throw new AuthError(400, 'INVALID_PASSWORD', 'password is required');
   }
 
-  const row = db
-    .prepare(
-      `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
-       FROM users WHERE LOWER(email) = ?`
-    )
-    .get(email) as UserRow | undefined;
+  const row = await db.queryOne<UserRow>(
+    `SELECT id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at
+     FROM users WHERE LOWER(email) = $1`,
+    [email]
+  );
 
   if (!row || !verifyPassword(input.password, row.password_hash)) {
     throw new AuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
 
-  const token = issueToken(db, row.id);
+  const token = await issueToken(db, row.id);
   return { token, user: rowToUser(row) };
 }
 
-export function logoutToken(db: DatabaseSync, token: string): void {
-  db.prepare('DELETE FROM auth_tokens WHERE token = ?').run(token);
+export async function logoutToken(db: DbClient, token: string): Promise<void> {
+  await db.execute('DELETE FROM auth_tokens WHERE token = $1', [token]);
 }
 
-export function updateUserProfile(
-  db: DatabaseSync,
+export async function updateUserProfile(
+  db: DbClient,
   userId: string,
   patch: ProfilePatch
-): User {
-  const current = getUserById(db, userId);
+): Promise<User> {
+  const current = await getUserById(db, userId);
   if (!current) {
     throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
   }
@@ -470,23 +443,24 @@ export function updateUserProfile(
     patch.allergens !== undefined ? normalizeAllergens(patch.allergens) : current.allergens;
   const budget = patch.budget !== undefined ? normalizeBudget(patch.budget) : current.budget;
 
-  db.prepare(
+  await db.execute(
     `UPDATE users
-     SET name = ?, city = ?, address = ?, lat = ?, lng = ?, diet = ?, allergens_json = ?, budget = ?
-     WHERE id = ?`
-  ).run(
-    name,
-    resolvedLocation.city,
-    address,
-    resolvedLocation.lat,
-    resolvedLocation.lng,
-    diet,
-    JSON.stringify(allergens),
-    budget,
-    userId
+     SET name = $1, city = $2, address = $3, lat = $4, lng = $5, diet = $6, allergens_json = $7, budget = $8
+     WHERE id = $9`,
+    [
+      name,
+      resolvedLocation.city,
+      address,
+      resolvedLocation.lat,
+      resolvedLocation.lng,
+      diet,
+      JSON.stringify(allergens),
+      budget,
+      userId
+    ]
   );
 
-  const updated = getUserById(db, userId);
+  const updated = await getUserById(db, userId);
   if (!updated) {
     throw new AuthError(404, 'USER_NOT_FOUND', 'User not found');
   }

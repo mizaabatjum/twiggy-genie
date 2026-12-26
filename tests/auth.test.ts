@@ -2,8 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
-import { initSchema } from '../src/db/database.js';
+import { createInMemoryDb, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { handleAuthRequest } from '../src/auth/routes.js';
 import { CITY_CENTERS, type User } from '../src/types.js';
@@ -14,7 +13,7 @@ interface JsonResponse<T = Record<string, unknown>> {
 }
 
 describe('ISSUE-002 Auth and per-user isolation', () => {
-  let db: DatabaseSync;
+  let db: DbClient;
   let server: http.Server;
   let baseUrl: string;
 
@@ -43,10 +42,8 @@ describe('ISSUE-002 Auth and per-user isolation', () => {
   }
 
   before(async () => {
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA foreign_keys = ON;');
-    initSchema(db);
-    seedDatabase(db);
+    db = await createInMemoryDb();
+    await seedDatabase(db);
 
     server = http.createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -72,7 +69,7 @@ describe('ISSUE-002 Auth and per-user isolation', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
-    db.close();
+    await db.close();
   });
 
   it('POST /api/eval/token creates an isolated eval user with exact diet, allergens, city, and budget', async () => {
@@ -258,27 +255,30 @@ describe('ISSUE-002 Auth and per-user isolation', () => {
     });
     const now = new Date().toISOString();
 
-    db.prepare(
-      'INSERT INTO cart_items (user_id, dish_id, quantity, updated_at) VALUES (?, ?, ?, ?)'
-    ).run(a.data.user.id, 'D0001', 2, now);
-    db.prepare(
+    await db.execute(
+      'INSERT INTO cart_items (user_id, dish_id, quantity, updated_at) VALUES ($1, $2, $3, $4)',
+      [a.data.user.id, 'D0001', 2, now]
+    );
+    await db.execute(
       `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, items_json, subtotal, delivery_fee, total, status, eta_minutes, delivery_address, created_at, updated_at)
-       VALUES (?, ?, 'R001', 'Test Resto', '[]', 200, 40, 240, 'PLACED', 30, 'Addr A', ?, ?)`
-    ).run('ORD_ISO_A', a.data.user.id, now, now);
-    db.prepare(
+       VALUES ($1, $2, 'R001', 'Test Resto', '[]', 200, 40, 240, 'PLACED', 30, 'Addr A', $3, $4)`,
+      ['ORD_ISO_A', a.data.user.id, now, now]
+    );
+    await db.execute(
       `INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at)
-       VALUES (?, ?, 'user', 'private message', '[]', ?)`
-    ).run('CHAT_ISO_A', a.data.user.id, now);
+       VALUES ($1, $2, 'user', 'private message', '[]', $3)`,
+      ['CHAT_ISO_A', a.data.user.id, now]
+    );
 
-    const cartB = db.prepare('SELECT * FROM cart_items WHERE user_id = ?').all(b.data.user.id);
-    const ordersB = db.prepare('SELECT * FROM orders WHERE user_id = ?').all(b.data.user.id);
-    const chatB = db.prepare('SELECT * FROM chat_history WHERE user_id = ?').all(b.data.user.id);
+    const cartB = await db.query('SELECT * FROM cart_items WHERE user_id = $1', [b.data.user.id]);
+    const ordersB = await db.query('SELECT * FROM orders WHERE user_id = $1', [b.data.user.id]);
+    const chatB = await db.query('SELECT * FROM chat_history WHERE user_id = $1', [b.data.user.id]);
 
     assert.equal(cartB.length, 0);
     assert.equal(ordersB.length, 0);
     assert.equal(chatB.length, 0);
 
-    const cartA = db.prepare('SELECT * FROM cart_items WHERE user_id = ?').all(a.data.user.id);
+    const cartA = await db.query('SELECT * FROM cart_items WHERE user_id = $1', [a.data.user.id]);
     assert.equal(cartA.length, 1);
   });
 });

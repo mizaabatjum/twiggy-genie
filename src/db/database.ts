@@ -1,32 +1,180 @@
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
+import { Pool, type PoolClient, type QueryResultRow } from 'pg';
+import type { PGlite } from '@electric-sql/pglite';
 
-let dbInstance: DatabaseSync | null = null;
+export interface DbClient {
+  readonly dialect: 'postgres' | 'pglite';
+  query<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<T[]>;
+  queryOne<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<T | null>;
+  execute(sql: string, params?: readonly unknown[]): Promise<number>;
+  exec(sql: string): Promise<void>;
+  withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
 
-export function getDb(customPath?: string): DatabaseSync {
-  if (dbInstance && !customPath) return dbInstance;
-  const resolved = customPath ?? process.env.DB_PATH ?? path.resolve(process.cwd(), 'twiggy.db');
-  const db = new DatabaseSync(resolved);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  initSchema(db);
-  if (!customPath) dbInstance = db;
+const SEED_ADVISORY_LOCK_KEY = 42_010_009;
+
+let dbInstance: DbClient | null = null;
+
+function wrapPgClient(client: Pool | PoolClient, ownClose: () => Promise<void>): DbClient {
+  const txFn = async <T>(fn: (tx: DbClient) => Promise<T>): Promise<T> => {
+    if (client instanceof Pool) {
+      const conn = await client.connect();
+      const txClient = wrapPgClient(conn, async () => undefined);
+      try {
+        await conn.query('BEGIN');
+        const result = await fn(txClient);
+        await conn.query('COMMIT');
+        return result;
+      } catch (err) {
+        await conn.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }
+    return fn(wrapPgClient(client, async () => undefined));
+  };
+
+  return {
+    dialect: 'postgres',
+    async query<T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<T[]> {
+      const res = await client.query<QueryResultRow>(sql, [...params]);
+      return res.rows as T[];
+    },
+    async queryOne<T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<T | null> {
+      const res = await client.query<QueryResultRow>(sql, [...params]);
+      return (res.rows[0] as T | undefined) ?? null;
+    },
+    async execute(sql: string, params: readonly unknown[] = []): Promise<number> {
+      const res = await client.query(sql, [...params]);
+      return res.rowCount ?? 0;
+    },
+    async exec(sql: string): Promise<void> {
+      await client.query(sql);
+    },
+    withTransaction: txFn,
+    close: ownClose
+  };
+}
+
+function wrapPglite(pg: PGlite, insideTx = false): DbClient {
+  return {
+    dialect: 'pglite',
+    async query<T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<T[]> {
+      const res = await pg.query<T>(sql, [...params]);
+      return res.rows;
+    },
+    async queryOne<T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<T | null> {
+      const res = await pg.query<T>(sql, [...params]);
+      return res.rows[0] ?? null;
+    },
+    async execute(sql: string, params: readonly unknown[] = []): Promise<number> {
+      const res = await pg.query(sql, [...params]);
+      return res.affectedRows ?? 0;
+    },
+    async exec(sql: string): Promise<void> {
+      await pg.exec(sql);
+    },
+    async withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
+      if (insideTx) return fn(wrapPglite(pg, true));
+      return pg.transaction(async (tx) => {
+        const txClient: DbClient = {
+          dialect: 'pglite',
+          async query<R = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<R[]> {
+            const res = await tx.query<R>(sql, [...params]);
+            return res.rows;
+          },
+          async queryOne<R = Record<string, unknown>>(sql: string, params: readonly unknown[] = []): Promise<R | null> {
+            const res = await tx.query<R>(sql, [...params]);
+            return res.rows[0] ?? null;
+          },
+          async execute(sql: string, params: readonly unknown[] = []): Promise<number> {
+            const res = await tx.query(sql, [...params]);
+            return res.affectedRows ?? 0;
+          },
+          async exec(sql: string): Promise<void> {
+            await tx.exec(sql);
+          },
+          async withTransaction<R>(inner: (innerTx: DbClient) => Promise<R>): Promise<R> {
+            return inner(txClient);
+          },
+          async close(): Promise<void> {
+            // Transaction handle closes automatically
+          }
+        };
+        return fn(txClient);
+      });
+    },
+    async close(): Promise<void> {
+      if (!insideTx) {
+        await pg.close();
+      }
+    }
+  };
+}
+
+export async function createInMemoryDb(): Promise<DbClient> {
+  const { PGlite: PGliteCtor } = await import('@electric-sql/pglite');
+  const pg = new PGliteCtor();
+  await pg.waitReady;
+  const db = wrapPglite(pg);
+  await initSchema(db);
   return db;
 }
 
-export function resetDbInstance(): void {
+export async function createDatabase(databaseUrl?: string, pgliteDir?: string): Promise<DbClient> {
+  const url = databaseUrl?.trim();
+  if (url) {
+    const pool = new Pool({
+      connectionString: url,
+      max: 5,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 30_000
+    });
+    pool.on('error', (err) => {
+      console.error('Unexpected idle PostgreSQL client error:', err.message);
+    });
+    const db = wrapPgClient(pool, async () => {
+      await pool.end();
+    });
+    await initSchema(db);
+    return db;
+  }
+
+  const { PGlite: PGliteCtor } = await import('@electric-sql/pglite');
+  const dataDir = pgliteDir?.trim();
+  const pg = dataDir ? new PGliteCtor(dataDir) : new PGliteCtor();
+  await pg.waitReady;
+  const db = wrapPglite(pg);
+  await initSchema(db);
+  return db;
+}
+
+export async function getDb(): Promise<DbClient> {
+  if (dbInstance) return dbInstance;
+  const db = await createDatabase(process.env.DATABASE_URL, process.env.PGLITE_DIR);
+  dbInstance = db;
+  return db;
+}
+
+export async function resetDbInstance(): Promise<void> {
   if (dbInstance) {
+    const current = dbInstance;
+    dbInstance = null;
     try {
-      dbInstance.close();
+      await current.close();
     } catch {
       // Ignore close errors during test teardown
     }
-    dbInstance = null;
   }
 }
 
-export function initSchema(db: DatabaseSync): void {
-  db.exec(`
+export async function acquireSeedAdvisoryLock(tx: DbClient): Promise<void> {
+  await tx.query('SELECT pg_advisory_xact_lock($1)', [SEED_ADVISORY_LOCK_KEY]);
+}
+
+export async function initSchema(db: DbClient): Promise<void> {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -34,11 +182,11 @@ export function initSchema(db: DatabaseSync): void {
       name TEXT NOT NULL,
       city TEXT NOT NULL,
       address TEXT NOT NULL,
-      lat REAL NOT NULL,
-      lng REAL NOT NULL,
+      lat DOUBLE PRECISION NOT NULL,
+      lng DOUBLE PRECISION NOT NULL,
       diet TEXT NOT NULL CHECK (diet IN ('veg', 'jain', 'eggetarian', 'nonveg')),
       allergens_json TEXT NOT NULL DEFAULT '[]',
-      budget REAL NOT NULL DEFAULT 500,
+      budget DOUBLE PRECISION NOT NULL DEFAULT 500,
       is_eval INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
@@ -55,9 +203,9 @@ export function initSchema(db: DatabaseSync): void {
       city TEXT NOT NULL,
       cuisine TEXT NOT NULL,
       description TEXT NOT NULL,
-      lat REAL NOT NULL,
-      lng REAL NOT NULL,
-      rating REAL NOT NULL,
+      lat DOUBLE PRECISION NOT NULL,
+      lng DOUBLE PRECISION NOT NULL,
+      rating DOUBLE PRECISION NOT NULL,
       open_hours TEXT NOT NULL,
       is_open INTEGER NOT NULL,
       price_band INTEGER NOT NULL
@@ -71,9 +219,9 @@ export function initSchema(db: DatabaseSync): void {
       jain_friendly INTEGER NOT NULL,
       spice_level INTEGER NOT NULL,
       allergens_json TEXT NOT NULL DEFAULT '[]',
-      price REAL NOT NULL,
+      price DOUBLE PRECISION NOT NULL,
       prep_minutes INTEGER NOT NULL,
-      rating REAL NOT NULL
+      rating DOUBLE PRECISION NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS cart_items (
@@ -88,7 +236,7 @@ export function initSchema(db: DatabaseSync): void {
       confirmation_id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       cart_hash TEXT NOT NULL,
-      total REAL NOT NULL,
+      total DOUBLE PRECISION NOT NULL,
       requires_high_budget_confirm INTEGER NOT NULL DEFAULT 0,
       expires_at TEXT NOT NULL,
       used_at TEXT,
@@ -101,9 +249,9 @@ export function initSchema(db: DatabaseSync): void {
       restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
       restaurant_name TEXT NOT NULL,
       items_json TEXT NOT NULL,
-      subtotal REAL NOT NULL,
-      delivery_fee REAL NOT NULL,
-      total REAL NOT NULL,
+      subtotal DOUBLE PRECISION NOT NULL,
+      delivery_fee DOUBLE PRECISION NOT NULL,
+      total DOUBLE PRECISION NOT NULL,
       status TEXT NOT NULL,
       eta_minutes INTEGER NOT NULL,
       delivery_address TEXT NOT NULL,
@@ -138,7 +286,7 @@ export function initSchema(db: DatabaseSync): void {
       dish_id TEXT NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
       dish_name TEXT NOT NULL,
       quantity INTEGER NOT NULL CHECK (quantity > 0),
-      unit_price REAL NOT NULL,
+      unit_price DOUBLE PRECISION NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (group_order_id, participant_user_id, dish_id)
     );

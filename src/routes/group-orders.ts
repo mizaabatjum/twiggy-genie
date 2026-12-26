@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import { AuthError, requireUser } from '../auth/service.js';
 import { readJsonBody, sendJson } from '../auth/routes.js';
 import { GuardrailError } from '../services/guardrails.js';
@@ -21,7 +21,7 @@ function decodeCode(raw: string): string {
 }
 
 export async function handleBonusRequest(
-  db: DatabaseSync,
+  db: DbClient,
   req: IncomingMessage,
   res: ServerResponse,
   url: URL
@@ -31,7 +31,7 @@ export async function handleBonusRequest(
 
   try {
     if (method === 'GET' && pathname === '/api/suggestions/context') {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const mealWindow = getMealWindow();
       const weather = await getWeatherCue(user.city, user.lat, user.lng);
       sendJson(res, 200, { mealWindow, weather });
@@ -39,26 +39,26 @@ export async function handleBonusRequest(
     }
 
     if (method === 'GET' && pathname === '/api/group-orders') {
-      const { user } = requireUser(db, req.headers.authorization);
-      sendJson(res, 200, { groupOrders: listUserGroupOrders(db, user.id) });
+      const { user } = await requireUser(db, req.headers.authorization);
+      sendJson(res, 200, { groupOrders: await listUserGroupOrders(db, user.id) });
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/group-orders') {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const body = await readJsonBody(req);
       const restaurantId = typeof body.restaurantId === 'string' ? body.restaurantId.trim() : '';
       if (!restaurantId) {
         sendJson(res, 400, { error: 'restaurantId is required', code: 'INVALID_RESTAURANT_ID' });
         return true;
       }
-      sendJson(res, 201, createGroupOrder(db, user, restaurantId));
+      sendJson(res, 201, await createGroupOrder(db, user, restaurantId));
       return true;
     }
 
     const itemsMatch = /^\/api\/group-orders\/([^/]+)\/items$/.exec(pathname);
     if (method === 'POST' && itemsMatch) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const inviteCode = decodeCode(itemsMatch[1]);
       const body = await readJsonBody(req);
       const dishId = typeof body.dishId === 'string' ? body.dishId.trim() : '';
@@ -67,23 +67,23 @@ export async function handleBonusRequest(
         return true;
       }
       const quantity = body.quantity === undefined ? 1 : Number(body.quantity);
-      sendJson(res, 200, addGroupOrderItem(db, user, inviteCode, dishId, quantity));
+      sendJson(res, 200, await addGroupOrderItem(db, user, inviteCode, dishId, quantity));
       return true;
     }
 
     const closeMatch = /^\/api\/group-orders\/([^/]+)\/close$/.exec(pathname);
     if (method === 'POST' && closeMatch) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const inviteCode = decodeCode(closeMatch[1]);
-      sendJson(res, 200, closeGroupOrder(db, user, inviteCode));
+      sendJson(res, 200, await closeGroupOrder(db, user, inviteCode));
       return true;
     }
 
     const singleMatch = /^\/api\/group-orders\/([^/]+)$/.exec(pathname);
     if (method === 'GET' && singleMatch) {
-      requireUser(db, req.headers.authorization);
+      await requireUser(db, req.headers.authorization);
       const inviteCode = decodeCode(singleMatch[1]);
-      sendJson(res, 200, getGroupOrderByInvite(db, inviteCode));
+      sendJson(res, 200, await getGroupOrderByInvite(db, inviteCode));
       return true;
     }
 

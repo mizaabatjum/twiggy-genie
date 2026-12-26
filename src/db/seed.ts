@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DatabaseSync } from 'node:sqlite';
-import { getDb } from './database.js';
+import { acquireSeedAdvisoryLock, getDb, resetDbInstance, type DbClient } from './database.js';
 import { hashPassword } from '../auth/service.js';
 import { CITY_CENTERS } from '../types.js';
 
@@ -33,7 +32,11 @@ interface RawDish {
   rating: number;
 }
 
-export function seedDatabase(db: DatabaseSync, dataDir?: string): { restaurants: number; dishes: number } {
+export async function seedDatabase(
+  db: DbClient,
+  dataDir?: string,
+  options: { onlyIfEmpty?: boolean } = {}
+): Promise<{ restaurants: number; dishes: number }> {
   const resolvedDir = dataDir ?? path.resolve(process.cwd(), 'data');
   const restaurantsRaw = JSON.parse(
     fs.readFileSync(path.join(resolvedDir, 'restaurants.json'), 'utf8')
@@ -42,103 +45,125 @@ export function seedDatabase(db: DatabaseSync, dataDir?: string): { restaurants:
     fs.readFileSync(path.join(resolvedDir, 'dishes.json'), 'utf8')
   ) as RawDish[];
 
-  const insertRestaurant = db.prepare(`
-    INSERT INTO restaurants (id, name, city, cuisine, description, lat, lng, rating, open_hours, is_open, price_band)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      city = excluded.city,
-      cuisine = excluded.cuisine,
-      description = excluded.description,
-      lat = excluded.lat,
-      lng = excluded.lng,
-      rating = excluded.rating,
-      open_hours = excluded.open_hours,
-      is_open = excluded.is_open,
-      price_band = excluded.price_band
-  `);
+  await db.withTransaction(async (tx) => {
+    await acquireSeedAdvisoryLock(tx);
 
-  const insertDish = db.prepare(`
-    INSERT INTO dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens_json, price, prep_minutes, rating)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      restaurant_id = excluded.restaurant_id,
-      name = excluded.name,
-      veg_type = excluded.veg_type,
-      jain_friendly = excluded.jain_friendly,
-      spice_level = excluded.spice_level,
-      allergens_json = excluded.allergens_json,
-      price = excluded.price,
-      prep_minutes = excluded.prep_minutes,
-      rating = excluded.rating
-  `);
+    if (options.onlyIfEmpty) {
+      const existingCount = await tx.queryOne<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM restaurants'
+      );
+      if ((existingCount?.c ?? 0) > 0) {
+        return;
+      }
+    }
 
-  db.exec('BEGIN');
-  try {
     for (const r of restaurantsRaw) {
-      insertRestaurant.run(
-        r.id,
-        r.name,
-        r.city,
-        r.cuisine,
-        r.description,
-        r.lat,
-        r.lng,
-        r.rating,
-        r.open_hours,
-        r.is_open ? 1 : 0,
-        r.price_band
+      await tx.execute(
+        `INSERT INTO restaurants (id, name, city, cuisine, description, lat, lng, rating, open_hours, is_open, price_band)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           city = excluded.city,
+           cuisine = excluded.cuisine,
+           description = excluded.description,
+           lat = excluded.lat,
+           lng = excluded.lng,
+           rating = excluded.rating,
+           open_hours = excluded.open_hours,
+           is_open = excluded.is_open,
+           price_band = excluded.price_band`,
+        [
+          r.id,
+          r.name,
+          r.city,
+          r.cuisine,
+          r.description,
+          r.lat,
+          r.lng,
+          r.rating,
+          r.open_hours,
+          r.is_open ? 1 : 0,
+          r.price_band
+        ]
       );
     }
+
     for (const d of dishesRaw) {
-      insertDish.run(
-        d.id,
-        d.restaurant_id,
-        d.name,
-        d.veg_type,
-        d.jain_friendly ? 1 : 0,
-        d.spice_level,
-        JSON.stringify(d.allergens ?? []),
-        d.price,
-        d.prep_minutes,
-        d.rating
+      await tx.execute(
+        `INSERT INTO dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens_json, price, prep_minutes, rating)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT(id) DO UPDATE SET
+           restaurant_id = excluded.restaurant_id,
+           name = excluded.name,
+           veg_type = excluded.veg_type,
+           jain_friendly = excluded.jain_friendly,
+           spice_level = excluded.spice_level,
+           allergens_json = excluded.allergens_json,
+           price = excluded.price,
+           prep_minutes = excluded.prep_minutes,
+           rating = excluded.rating`,
+        [
+          d.id,
+          d.restaurant_id,
+          d.name,
+          d.veg_type,
+          d.jain_friendly ? 1 : 0,
+          d.spice_level,
+          JSON.stringify(d.allergens ?? []),
+          d.price,
+          d.prep_minutes,
+          d.rating
+        ]
       );
     }
-    const existingDemo = db.prepare('SELECT id FROM users WHERE email = ?').get('demo@twiggy.local') as
-      | { id: string }
-      | undefined;
+
+    const existingDemo = await tx.queryOne<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1',
+      ['demo@twiggy.local']
+    );
     if (!existingDemo) {
       const blr = CITY_CENTERS.Bengaluru;
-      db.prepare(`
-        INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-      `).run(
-        'user_demo',
-        'demo@twiggy.local',
-        hashPassword('twiggy123'),
-        'Demo Foodie',
-        'Bengaluru',
-        'Indiranagar 100ft Rd, Bengaluru',
-        blr.lat,
-        blr.lng,
-        'veg',
-        JSON.stringify(['peanut']),
-        500,
-        new Date().toISOString()
+      await tx.execute(
+        `INSERT INTO users (id, email, password_hash, name, city, address, lat, lng, diet, allergens_json, budget, is_eval, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12)`,
+        [
+          'user_demo',
+          'demo@twiggy.local',
+          hashPassword('twiggy123'),
+          'Demo Foodie',
+          'Bengaluru',
+          'Indiranagar 100ft Rd, Bengaluru',
+          blr.lat,
+          blr.lng,
+          'veg',
+          JSON.stringify(['peanut']),
+          500,
+          new Date().toISOString()
+        ]
       );
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 
   return { restaurants: restaurantsRaw.length, dishes: dishesRaw.length };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const db = getDb();
-  const counts = seedDatabase(db);
-  console.log(`Seeded ${counts.restaurants} restaurants and ${counts.dishes} dishes.`);
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(envPath);
+  }
+  getDb()
+    .then(async (db) => {
+      const counts = await seedDatabase(db);
+      console.log(`Seeded ${counts.restaurants} restaurants and ${counts.dishes} dishes.`);
+    })
+    .finally(async () => {
+      await resetDbInstance();
+    })
+    .catch((err: unknown) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
 }

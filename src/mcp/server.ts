@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
@@ -43,13 +43,14 @@ function errorContent(err: unknown) {
       ]
     };
   }
-  const message = err instanceof Error ? err.message : String(err);
+  const safeMessage =
+    err instanceof Error ? 'Internal error while executing MCP tool' : 'Internal MCP error';
   return {
     isError: true,
     content: [
       {
         type: 'text' as const,
-        text: JSON.stringify({ error: 'INTERNAL_ERROR', message })
+        text: JSON.stringify({ error: 'INTERNAL_ERROR', message: safeMessage })
       }
     ]
   };
@@ -77,7 +78,7 @@ async function parseOptionalPostJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
+export function createTwiggyMcpServer(db: DbClient, user: User): McpServer {
   const server = new McpServer({
     name: 'twiggy-genie',
     version: '1.0.0'
@@ -100,7 +101,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const results = searchRestaurants(db, user, args);
+        const results = await searchRestaurants(db, user, args);
         return jsonContent({
           userCity: args.city ?? user.city,
           count: results.length,
@@ -132,7 +133,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const menu = getMenu(db, user, args.restaurant_id, {
+        const menu = await getMenu(db, user, args.restaurant_id, {
           vegOnly: args.vegOnly,
           jainOnly: args.jainOnly,
           maxPrice: args.maxPrice,
@@ -165,7 +166,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const cart = addToCart(db, user, args.dish_id, args.quantity, {
+        const cart = await addToCart(db, user, args.dish_id, args.quantity, {
           replaceCart: args.replaceCart,
           setAbsolute: args.setAbsolute
         });
@@ -182,7 +183,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     {},
     async () => {
       try {
-        return jsonContent(viewCart(db, user));
+        return jsonContent(await viewCart(db, user));
       } catch (err) {
         return errorContent(err);
       }
@@ -195,7 +196,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     {},
     async () => {
       try {
-        const preview = previewOrder(db, user);
+        const preview = await previewOrder(db, user);
         return jsonContent({
           confirmation_id: preview.confirmationId,
           expires_at: preview.expiresAt,
@@ -224,7 +225,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const order = placeOrder(db, user, args.confirmation_id, {
+        const order = await placeOrder(db, user, args.confirmation_id, {
           confirmHighBudget: args.confirm_high_budget
         });
         return jsonContent(order);
@@ -242,7 +243,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const order = trackOrder(db, user, args.order_id);
+        const order = await trackOrder(db, user, args.order_id);
         return jsonContent(order);
       } catch (err) {
         return errorContent(err);
@@ -258,7 +259,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
     },
     async (args) => {
       try {
-        const order = cancelOrder(db, user, args.order_id);
+        const order = await cancelOrder(db, user, args.order_id);
         return jsonContent(order);
       } catch (err) {
         return errorContent(err);
@@ -277,7 +278,7 @@ export function createTwiggyMcpServer(db: DatabaseSync, user: User): McpServer {
 export async function handleMcpHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
-  db: DatabaseSync,
+  db: DbClient,
   user: User
 ): Promise<void> {
   const server = createTwiggyMcpServer(db, user);
@@ -301,7 +302,7 @@ export async function handleMcpHttpRequest(
         jsonrpc: '2.0',
         error: {
           code: status === 400 ? -32700 : -32603,
-          message: err instanceof Error ? err.message : 'Internal MCP error'
+          message: err instanceof GuardrailError ? err.message : 'Internal MCP error'
         },
         id: null
       });

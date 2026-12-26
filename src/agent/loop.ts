@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { ToolTraceEvent, User } from '../types.js';
@@ -120,22 +120,25 @@ export function estimateLlmCostUsd(
 }
 
 
-export function getChatHistory(db: DatabaseSync, userId: string, limit = 40): ChatHistoryEntry[] {
-  const rows = db
-    .prepare(
-      `SELECT id, role, content, traces_json, created_at
-       FROM chat_history
-       WHERE user_id = ?
-       ORDER BY created_at ASC
-       LIMIT ?`
-    )
-    .all(userId, Math.max(1, Math.min(limit, 200))) as unknown as Array<{
+export async function getChatHistory(
+  db: DbClient,
+  userId: string,
+  limit = 40
+): Promise<ChatHistoryEntry[]> {
+  const rows = await db.query<{
     id: string;
     role: 'user' | 'assistant';
     content: string;
     traces_json: string;
     created_at: string;
-  }>;
+  }>(
+    `SELECT id, role, content, traces_json, created_at
+     FROM chat_history
+     WHERE user_id = $1
+     ORDER BY created_at ASC
+     LIMIT $2`,
+    [userId, Math.max(1, Math.min(limit, 200))]
+  );
 
   return rows.map((row) => {
     let traces: ToolTraceEvent[] = [];
@@ -155,38 +158,38 @@ export function getChatHistory(db: DatabaseSync, userId: string, limit = 40): Ch
   });
 }
 
-export function clearChatHistory(db: DatabaseSync, userId: string): void {
-  db.prepare('DELETE FROM chat_history WHERE user_id = ?').run(userId);
+export async function clearChatHistory(db: DbClient, userId: string): Promise<void> {
+  await db.execute('DELETE FROM chat_history WHERE user_id = $1', [userId]);
 }
 
-function appendChatMessage(
-  db: DatabaseSync,
+async function appendChatMessage(
+  db: DbClient,
   userId: string,
   role: 'user' | 'assistant',
   content: string,
   traces: ToolTraceEvent[] = []
-): void {
+): Promise<void> {
   const id = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  db.prepare(
+  await db.execute(
     `INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(id, userId, role, content, JSON.stringify(traces), new Date().toISOString());
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, userId, role, content, JSON.stringify(traces), new Date().toISOString()]
+  );
 }
 
-function buildPreferenceMemory(db: DatabaseSync, userId: string): string {
-  const past = db
-    .prepare(
-      `SELECT restaurant_name, items_json, total
-       FROM orders
-       WHERE user_id = ? AND status != 'CANCELLED'
-       ORDER BY created_at DESC
-       LIMIT 3`
-    )
-    .all(userId) as unknown as Array<{
+async function buildPreferenceMemory(db: DbClient, userId: string): Promise<string> {
+  const past = await db.query<{
     restaurant_name: string;
     items_json: string;
     total: number;
-  }>;
+  }>(
+    `SELECT restaurant_name, items_json, total
+     FROM orders
+     WHERE user_id = $1 AND status != 'CANCELLED'
+     ORDER BY created_at DESC
+     LIMIT 3`,
+    [userId]
+  );
 
   if (past.length === 0) return 'No past orders yet.';
 
@@ -312,7 +315,7 @@ async function fetchLlmWithRetry(
 }
 
 export async function runGenieAgent(params: {
-  db: DatabaseSync;
+  db: DbClient;
   user: User;
   bearerToken: string;
   mcpUrl: string;
@@ -326,9 +329,9 @@ export async function runGenieAgent(params: {
   }
 
   const persist = params.persistHistory !== false;
-  const history = persist ? getChatHistory(params.db, params.user.id, 12) : [];
+  const history = persist ? await getChatHistory(params.db, params.user.id, 12) : [];
   if (persist) {
-    appendChatMessage(params.db, params.user.id, 'user', params.message);
+    await appendChatMessage(params.db, params.user.id, 'user', params.message);
   }
 
   const transport = new StreamableHTTPClientTransport(new URL(params.mcpUrl), {
@@ -356,7 +359,7 @@ export async function runGenieAgent(params: {
       }
     }));
 
-    const preferenceMemory = buildPreferenceMemory(params.db, params.user.id);
+    const preferenceMemory = await buildPreferenceMemory(params.db, params.user.id);
     const mealWindow = getMealWindow();
     const weather = await getWeatherCue(params.user.city, params.user.lat, params.user.lng);
     const messages: LlmMessage[] = [
@@ -460,7 +463,7 @@ export async function runGenieAgent(params: {
     }
 
     if (persist) {
-      appendChatMessage(params.db, params.user.id, 'assistant', finalReply, traces);
+      await appendChatMessage(params.db, params.user.id, 'assistant', finalReply, traces);
     }
 
     return {

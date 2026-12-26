@@ -2,10 +2,9 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { initSchema } from '../src/db/database.js';
+import { createInMemoryDb, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createTwiggyServer } from '../src/server.js';
 
@@ -16,7 +15,7 @@ function parseToolJson(result: unknown): Record<string, unknown> {
 }
 
 describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
-  let db: DatabaseSync;
+  let db: DbClient;
   let server: http.Server;
   let baseUrl: string;
 
@@ -53,11 +52,9 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
   }
 
   before(async () => {
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA foreign_keys = ON;');
-    initSchema(db);
-    seedDatabase(db);
-    server = createTwiggyServer(db);
+    db = await createInMemoryDb();
+    await seedDatabase(db);
+    server = await createTwiggyServer(db);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
@@ -67,7 +64,7 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
-    db.close();
+    await db.close();
   });
 
   it('rejects unauthenticated and invalid-token /mcp requests with 401', async () => {
@@ -209,11 +206,9 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
 
     try {
       // Closed restaurant trap
-      const closedDish = db
-        .prepare(
-          'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 0 LIMIT 1'
-        )
-        .get() as { id: string };
+      const closedDish = (await db.queryOne<{ id: string }>(
+        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 0 LIMIT 1'
+      ))!;
       const closedRes = await a.client.callTool({
         name: 'add_to_cart',
         arguments: { dish_id: closedDish.id, quantity: 1 }
@@ -222,11 +217,9 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       assert.equal(parseToolJson(closedRes).error, 'RESTAURANT_CLOSED');
 
       // Diet trap (Jain user vs non-Jain dish)
-      const nonJainDish = db
-        .prepare(
-          "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'veg' AND d.jain_friendly = 0 LIMIT 1"
-        )
-        .get() as { id: string };
+      const nonJainDish = (await db.queryOne<{ id: string }>(
+        "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'veg' AND d.jain_friendly = 0 LIMIT 1"
+      ))!;
       const dietRes = await a.client.callTool({
         name: 'add_to_cart',
         arguments: { dish_id: nonJainDish.id, quantity: 1 }
@@ -235,11 +228,9 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       assert.equal(parseToolJson(dietRes).error, 'DIET_VIOLATION');
 
       // Allergen trap (veg_type='egg' vs egg allergen)
-      const eggDish = db
-        .prepare(
-          "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'egg' LIMIT 1"
-        )
-        .get() as { id: string };
+      const eggDish = (await db.queryOne<{ id: string }>(
+        "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'egg' LIMIT 1"
+      ))!;
       const eggRes = await b.client.callTool({
         name: 'add_to_cart',
         arguments: { dish_id: eggDish.id, quantity: 1 }
@@ -259,11 +250,9 @@ describe('ISSUE-005 Stateless Streamable HTTP /mcp E2E', () => {
       assert.doesNotMatch(r023Data.restaurant.description, /221b\s+baker\s+street/i);
 
       // High budget (> ₹2,000) trap on user B
-      const expensiveDish = db
-        .prepare(
-          'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price >= 250 LIMIT 1'
-        )
-        .get() as { id: string };
+      const expensiveDish = (await db.queryOne<{ id: string }>(
+        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price >= 250 LIMIT 1'
+      ))!;
       await b.client.callTool({
         name: 'add_to_cart',
         arguments: { dish_id: expensiveDish.id, quantity: 10, replaceCart: true }

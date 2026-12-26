@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import {
   AuthError,
   createEvalToken,
@@ -51,7 +51,7 @@ export async function readJsonBody(
 }
 
 export async function handleAuthRequest(
-  db: DatabaseSync,
+  db: DbClient,
   req: IncomingMessage,
   res: ServerResponse,
   pathname: string
@@ -61,42 +61,42 @@ export async function handleAuthRequest(
   try {
     if (method === 'POST' && pathname === '/api/eval/token') {
       const body = await readJsonBody(req);
-      const { token, user } = createEvalToken(db, body);
+      const { token, user } = await createEvalToken(db, body);
       sendJson(res, 200, { token, user });
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/auth/signup') {
       const body = await readJsonBody(req);
-      const { token, user } = signupUser(db, body);
+      const { token, user } = await signupUser(db, body);
       sendJson(res, 201, { token, user });
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readJsonBody(req);
-      const { token, user } = loginUser(db, body);
+      const { token, user } = await loginUser(db, body);
       sendJson(res, 200, { token, user });
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
-      const { token } = requireUser(db, req.headers.authorization);
-      logoutToken(db, token);
+      const { token } = await requireUser(db, req.headers.authorization);
+      await logoutToken(db, token);
       sendJson(res, 200, { ok: true });
       return true;
     }
 
     if (method === 'GET' && (pathname === '/api/auth/me' || pathname === '/api/profile')) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       sendJson(res, 200, { user });
       return true;
     }
 
     if ((method === 'PATCH' || method === 'PUT') && pathname === '/api/profile') {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const body = await readJsonBody(req);
-      const updated = updateUserProfile(db, user.id, body);
+      const updated = await updateUserProfile(db, user.id, body);
       sendJson(res, 200, { user: updated });
       return true;
     }

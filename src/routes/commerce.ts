@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import { AuthError, getUserByToken, requireUser } from '../auth/service.js';
 import { readJsonBody, sendJson } from '../auth/routes.js';
 import { GuardrailError } from '../services/guardrails.js';
@@ -30,24 +30,24 @@ function decodePathParam(raw: string): string {
   }
 }
 
-function getAuthenticatedUserForStream(
-  db: DatabaseSync,
+async function getAuthenticatedUserForStream(
+  db: DbClient,
   req: IncomingMessage,
   url: URL
 ) {
   if (req.headers.authorization) {
-    return requireUser(db, req.headers.authorization).user;
+    return (await requireUser(db, req.headers.authorization)).user;
   }
   const queryToken = url.searchParams.get('token');
   if (queryToken) {
-    const user = getUserByToken(db, queryToken);
+    const user = await getUserByToken(db, queryToken);
     if (user) return user;
   }
   throw new AuthError(401, 'UNAUTHORIZED', 'Missing or invalid Bearer token');
 }
 
 export async function handleCommerceRequest(
-  db: DatabaseSync,
+  db: DbClient,
   req: IncomingMessage,
   res: ServerResponse,
   url: URL
@@ -57,17 +57,24 @@ export async function handleCommerceRequest(
 
   try {
     if (method === 'GET' && pathname === '/api/health') {
-      const restaurants = (
-        db.prepare('SELECT COUNT(*) AS c FROM restaurants').get() as { c: number }
-      ).c;
-      const dishes = (db.prepare('SELECT COUNT(*) AS c FROM dishes').get() as { c: number }).c;
-      sendJson(res, 200, { status: 'ok', restaurants, dishes, mcpEndpoint: '/mcp' });
+      const rCount = await db.queryOne<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM restaurants'
+      );
+      const dCount = await db.queryOne<{ c: number }>(
+        'SELECT COUNT(*)::int AS c FROM dishes'
+      );
+      sendJson(res, 200, {
+        status: 'ok',
+        restaurants: Number(rCount?.c ?? 0),
+        dishes: Number(dCount?.c ?? 0),
+        mcpEndpoint: '/mcp'
+      });
       return true;
     }
 
     if (method === 'GET' && pathname === '/api/restaurants') {
-      const { user } = requireUser(db, req.headers.authorization);
-      const restaurants = searchRestaurants(db, user, {
+      const { user } = await requireUser(db, req.headers.authorization);
+      const restaurants = await searchRestaurants(db, user, {
         city: url.searchParams.get('city') ?? undefined,
         cuisine: url.searchParams.get('cuisine') ?? undefined,
         query: url.searchParams.get('query') ?? undefined,
@@ -85,9 +92,9 @@ export async function handleCommerceRequest(
 
     const menuMatch = /^\/api\/restaurants\/([^/]+)\/menu$/.exec(pathname);
     if (method === 'GET' && menuMatch) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const restaurantId = decodePathParam(menuMatch[1]);
-      const menu = getMenu(db, user, restaurantId, {
+      const menu = await getMenu(db, user, restaurantId, {
         vegOnly: url.searchParams.get('vegOnly') === 'true',
         jainOnly: url.searchParams.get('jainOnly') === 'true',
         maxPrice: parseOptionalNumber(url.searchParams.get('maxPrice')),
@@ -101,13 +108,13 @@ export async function handleCommerceRequest(
     }
 
     if (method === 'GET' && pathname === '/api/cart') {
-      const { user } = requireUser(db, req.headers.authorization);
-      sendJson(res, 200, viewCart(db, user));
+      const { user } = await requireUser(db, req.headers.authorization);
+      sendJson(res, 200, await viewCart(db, user));
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/cart/items') {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const body = await readJsonBody(req);
       const dishId = typeof body.dishId === 'string' ? body.dishId.trim() : '';
       if (!dishId) {
@@ -115,7 +122,7 @@ export async function handleCommerceRequest(
         return true;
       }
       const quantity = body.quantity === undefined ? 1 : Number(body.quantity);
-      const cart = addToCart(db, user, dishId, quantity, {
+      const cart = await addToCart(db, user, dishId, quantity, {
         replaceCart: body.replaceCart === true,
         setAbsolute: body.setAbsolute === true
       });
@@ -124,29 +131,29 @@ export async function handleCommerceRequest(
     }
 
     if (method === 'DELETE' && pathname === '/api/cart') {
-      const { user } = requireUser(db, req.headers.authorization);
-      sendJson(res, 200, clearCart(db, user));
+      const { user } = await requireUser(db, req.headers.authorization);
+      sendJson(res, 200, await clearCart(db, user));
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/cart/preview') {
-      const { user } = requireUser(db, req.headers.authorization);
-      sendJson(res, 200, previewOrder(db, user));
+      const { user } = await requireUser(db, req.headers.authorization);
+      sendJson(res, 200, await previewOrder(db, user));
       return true;
     }
 
     if (method === 'GET' && pathname === '/api/orders') {
-      const { user } = requireUser(db, req.headers.authorization);
-      sendJson(res, 200, { orders: listUserOrders(db, user) });
+      const { user } = await requireUser(db, req.headers.authorization);
+      sendJson(res, 200, { orders: await listUserOrders(db, user) });
       return true;
     }
 
     if (method === 'POST' && pathname === '/api/orders') {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const body = await readJsonBody(req);
       const confirmationId =
         typeof body.confirmationId === 'string' ? body.confirmationId : '';
-      const order = placeOrder(db, user, confirmationId, {
+      const order = await placeOrder(db, user, confirmationId, {
         confirmHighBudget: body.confirmHighBudget === true
       });
       sendJson(res, 201, order);
@@ -155,10 +162,10 @@ export async function handleCommerceRequest(
 
     const streamMatch = /^\/api\/orders\/([^/]+)\/stream$/.exec(pathname);
     if (method === 'GET' && streamMatch) {
-      const user = getAuthenticatedUserForStream(db, req, url);
+      const user = await getAuthenticatedUserForStream(db, req, url);
       const orderId = decodePathParam(streamMatch[1]);
       // Verify order exists and belongs to the authenticated user before starting SSE.
-      const initial = trackOrder(db, user, orderId);
+      const initial = await trackOrder(db, user, orderId);
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -180,22 +187,29 @@ export async function handleCommerceRequest(
 
       const rawPoll = Number(process.env.ORDER_SSE_POLL_MS ?? 2000);
       const pollMs = Number.isFinite(rawPoll) && rawPoll >= 100 ? rawPoll : 2000;
+      let polling = false;
       const timer = setInterval(() => {
         if (res.writableEnded) {
           clearInterval(timer);
           return;
         }
-        try {
-          const current = trackOrder(db, user, orderId);
-          writeSnapshot(current);
-          if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+        if (polling) return;
+        polling = true;
+        trackOrder(db, user, orderId)
+          .then((current) => {
+            writeSnapshot(current);
+            if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+              clearInterval(timer);
+              if (!res.writableEnded) res.end();
+            }
+          })
+          .catch(() => {
             clearInterval(timer);
             if (!res.writableEnded) res.end();
-          }
-        } catch {
-          clearInterval(timer);
-          if (!res.writableEnded) res.end();
-        }
+          })
+          .finally(() => {
+            polling = false;
+          });
       }, pollMs);
 
       req.on('close', () => {
@@ -206,17 +220,17 @@ export async function handleCommerceRequest(
 
     const cancelMatch = /^\/api\/orders\/([^/]+)\/cancel$/.exec(pathname);
     if (method === 'POST' && cancelMatch) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const orderId = decodePathParam(cancelMatch[1]);
-      sendJson(res, 200, cancelOrder(db, user, orderId));
+      sendJson(res, 200, await cancelOrder(db, user, orderId));
       return true;
     }
 
     const orderMatch = /^\/api\/orders\/([^/]+)$/.exec(pathname);
     if (method === 'GET' && orderMatch) {
-      const { user } = requireUser(db, req.headers.authorization);
+      const { user } = await requireUser(db, req.headers.authorization);
       const orderId = decodePathParam(orderMatch[1]);
-      sendJson(res, 200, trackOrder(db, user, orderId));
+      sendJson(res, 200, await trackOrder(db, user, orderId));
       return true;
     }
 

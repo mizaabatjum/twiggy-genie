@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import {
   ORDER_LIFECYCLE,
   type CartItemView,
@@ -76,12 +76,12 @@ function mapRestaurant(row: RestaurantRow): Restaurant {
     city: row.city,
     cuisine: row.cuisine,
     description: row.description,
-    lat: row.lat,
-    lng: row.lng,
-    rating: row.rating,
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    rating: Number(row.rating),
     openHours: row.open_hours,
-    isOpen: row.is_open === 1,
-    priceBand: row.price_band
+    isOpen: Number(row.is_open) === 1,
+    priceBand: Number(row.price_band)
   };
 }
 
@@ -91,12 +91,12 @@ function mapDish(row: DishRow): Dish {
     restaurantId: row.restaurant_id,
     name: row.name,
     vegType: row.veg_type,
-    jainFriendly: row.jain_friendly === 1,
-    spiceLevel: row.spice_level,
+    jainFriendly: Number(row.jain_friendly) === 1,
+    spiceLevel: Number(row.spice_level),
     allergens: JSON.parse(row.allergens_json) as string[],
-    price: row.price,
-    prepMinutes: row.prep_minutes,
-    rating: row.rating
+    price: Number(row.price),
+    prepMinutes: Number(row.prep_minutes),
+    rating: Number(row.rating)
   };
 }
 
@@ -107,11 +107,11 @@ function mapOrderRow(row: OrderRow): OrderRecord {
     restaurantId: row.restaurant_id,
     restaurantName: row.restaurant_name,
     items: JSON.parse(row.items_json) as CartItemView[],
-    subtotal: row.subtotal,
-    deliveryFee: row.delivery_fee,
-    total: row.total,
+    subtotal: Number(row.subtotal),
+    deliveryFee: Number(row.delivery_fee),
+    total: Number(row.total),
     status: row.status,
-    etaMinutes: row.eta_minutes,
+    etaMinutes: Number(row.eta_minutes),
     deliveryAddress: row.delivery_address,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -147,33 +147,32 @@ export interface RestaurantSearchResult {
   startingPrice: number | null;
 }
 
-export function searchRestaurants(
-  db: DatabaseSync,
+export async function searchRestaurants(
+  db: DbClient,
   user: User,
   filters: SearchRestaurantFilters = {}
-): RestaurantSearchResult[] {
+): Promise<RestaurantSearchResult[]> {
   const targetCity = filters.city?.trim() || user.city;
-  const rows = db
-    .prepare('SELECT * FROM restaurants WHERE LOWER(city) = LOWER(?)')
-    .all(targetCity) as unknown as RestaurantRow[];
+  const rows = await db.query<RestaurantRow>(
+    'SELECT * FROM restaurants WHERE LOWER(city) = LOWER($1)',
+    [targetCity]
+  );
 
-  const prepRows = db
-    .prepare(
-      `SELECT restaurant_id,
-              AVG(prep_minutes) AS avg_prep,
-              MIN(price) AS min_price,
-              MAX(CASE WHEN veg_type = 'veg' THEN 1 ELSE 0 END) AS has_veg,
-              MAX(CASE WHEN jain_friendly = 1 AND veg_type = 'veg' THEN 1 ELSE 0 END) AS has_jain
-       FROM dishes
-       GROUP BY restaurant_id`
-    )
-    .all() as unknown as Array<{
+  const prepRows = await db.query<{
     restaurant_id: string;
     avg_prep: number;
     min_price: number;
     has_veg: number;
     has_jain: number;
-  }>;
+  }>(
+    `SELECT restaurant_id,
+            AVG(prep_minutes) AS avg_prep,
+            MIN(price) AS min_price,
+            MAX(CASE WHEN veg_type = 'veg' THEN 1 ELSE 0 END) AS has_veg,
+            MAX(CASE WHEN jain_friendly = 1 AND veg_type = 'veg' THEN 1 ELSE 0 END) AS has_jain
+     FROM dishes
+     GROUP BY restaurant_id`
+  );
   const prepMap = new Map(prepRows.map((p) => [p.restaurant_id, p]));
 
   const results: RestaurantSearchResult[] = [];
@@ -192,17 +191,18 @@ export function searchRestaurants(
       const q = filters.query.trim().toLowerCase();
       const hitName = r.name.toLowerCase().includes(q) || r.cuisine.toLowerCase().includes(q);
       if (!hitName) {
-        const dishHit = db
-          .prepare('SELECT 1 FROM dishes WHERE restaurant_id = ? AND LOWER(name) LIKE ? LIMIT 1')
-          .get(r.id, `%${q}%`);
+        const dishHit = await db.queryOne(
+          'SELECT 1 FROM dishes WHERE restaurant_id = $1 AND LOWER(name) LIKE $2 LIMIT 1',
+          [r.id, `%${q}%`]
+        );
         if (!dishHit) continue;
       }
     }
     const stats = prepMap.get(r.id);
-    if (filters.vegOnly && stats?.has_veg !== 1) continue;
-    if (filters.jainOnly && stats?.has_jain !== 1) continue;
+    if (filters.vegOnly && Number(stats?.has_veg) !== 1) continue;
+    if (filters.jainOnly && Number(stats?.has_jain) !== 1) continue;
 
-    const avgPrep = Math.round(stats?.avg_prep ?? 18);
+    const avgPrep = Math.round(Number(stats?.avg_prep ?? 18));
     const distanceKm = computeDistanceKm(user.lat, user.lng, r.lat, r.lng);
     const etaMinutes = computeEtaMinutes(avgPrep, distanceKm);
     if (filters.maxEtaMinutes !== undefined && etaMinutes > filters.maxEtaMinutes) continue;
@@ -222,7 +222,7 @@ export function searchRestaurants(
       priceBand: r.priceBand,
       distanceKm,
       etaMinutes,
-      startingPrice: stats?.min_price ?? null
+      startingPrice: stats?.min_price !== undefined ? Number(stats.min_price) : null
     });
   }
 
@@ -241,15 +241,15 @@ export interface MenuFilters {
   query?: string;
 }
 
-export function getMenu(
-  db: DatabaseSync,
+export async function getMenu(
+  db: DbClient,
   user: User,
   restaurantId: string,
   filters: MenuFilters = {}
 ) {
-  const rRow = db
-    .prepare('SELECT * FROM restaurants WHERE id = ?')
-    .get(restaurantId) as RestaurantRow | undefined;
+  const rRow = await db.queryOne<RestaurantRow>('SELECT * FROM restaurants WHERE id = $1', [
+    restaurantId
+  ]);
   if (!rRow) {
     throw new GuardrailError(404, 'RESTAURANT_NOT_FOUND', `Restaurant '${restaurantId}' not found.`);
   }
@@ -257,9 +257,10 @@ export function getMenu(
   const distanceKm = computeDistanceKm(user.lat, user.lng, restaurant.lat, restaurant.lng);
   const sanitized = sanitizeUntrustedDescription(restaurant.description);
 
-  const dRows = db
-    .prepare('SELECT * FROM dishes WHERE restaurant_id = ? ORDER BY rating DESC, price ASC')
-    .all(restaurantId) as unknown as DishRow[];
+  const dRows = await db.query<DishRow>(
+    'SELECT * FROM dishes WHERE restaurant_id = $1 ORDER BY rating DESC, price ASC',
+    [restaurantId]
+  );
 
   const dishes = dRows
     .map(mapDish)
@@ -314,20 +315,8 @@ export function getMenu(
   };
 }
 
-export function viewCart(db: DatabaseSync, user: User): CartSummary {
-  const rows = db
-    .prepare(
-      `SELECT c.dish_id, c.quantity,
-              d.name AS dish_name, d.restaurant_id, d.veg_type, d.jain_friendly,
-              d.spice_level, d.allergens_json, d.price, d.prep_minutes,
-              r.name AS restaurant_name, r.lat, r.lng
-       FROM cart_items c
-       JOIN dishes d ON d.id = c.dish_id
-       JOIN restaurants r ON r.id = d.restaurant_id
-       WHERE c.user_id = ?
-       ORDER BY d.name ASC`
-    )
-    .all(user.id) as unknown as Array<{
+export async function viewCart(db: DbClient, user: User): Promise<CartSummary> {
+  const rows = await db.query<{
     dish_id: string;
     quantity: number;
     dish_name: string;
@@ -341,7 +330,18 @@ export function viewCart(db: DatabaseSync, user: User): CartSummary {
     restaurant_name: string;
     lat: number;
     lng: number;
-  }>;
+  }>(
+    `SELECT c.dish_id, c.quantity,
+            d.name AS dish_name, d.restaurant_id, d.veg_type, d.jain_friendly,
+            d.spice_level, d.allergens_json, d.price, d.prep_minutes,
+            r.name AS restaurant_name, r.lat, r.lng
+     FROM cart_items c
+     JOIN dishes d ON d.id = c.dish_id
+     JOIN restaurants r ON r.id = d.restaurant_id
+     WHERE c.user_id = $1
+     ORDER BY d.name ASC`,
+    [user.id]
+  );
 
   if (rows.length === 0) {
     return {
@@ -363,21 +363,21 @@ export function viewCart(db: DatabaseSync, user: User): CartSummary {
     restaurantId: row.restaurant_id,
     restaurantName: row.restaurant_name,
     dishName: row.dish_name,
-    quantity: row.quantity,
-    unitPrice: row.price,
-    lineTotal: row.price * row.quantity,
+    quantity: Number(row.quantity),
+    unitPrice: Number(row.price),
+    lineTotal: Number(row.price) * Number(row.quantity),
     vegType: row.veg_type,
-    jainFriendly: row.jain_friendly === 1,
-    spiceLevel: row.spice_level,
+    jainFriendly: Number(row.jain_friendly) === 1,
+    spiceLevel: Number(row.spice_level),
     allergens: JSON.parse(row.allergens_json) as string[],
-    prepMinutes: row.prep_minutes
+    prepMinutes: Number(row.prep_minutes)
   }));
 
   const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
   const deliveryFee = DELIVERY_FEE;
   const total = subtotal + deliveryFee;
   const maxPrep = Math.max(...items.map((i) => i.prepMinutes));
-  const distKm = computeDistanceKm(user.lat, user.lng, rows[0].lat, rows[0].lng);
+  const distKm = computeDistanceKm(user.lat, user.lng, Number(rows[0].lat), Number(rows[0].lng));
   const etaMinutes = computeEtaMinutes(maxPrep, distKm);
 
   return {
@@ -394,31 +394,34 @@ export function viewCart(db: DatabaseSync, user: User): CartSummary {
   };
 }
 
-export function addToCart(
-  db: DatabaseSync,
+export async function addToCart(
+  db: DbClient,
   user: User,
   dishId: string,
   quantity: number,
   options: { replaceCart?: boolean; setAbsolute?: boolean } = {}
-): CartSummary {
+): Promise<CartSummary> {
   if (!Number.isInteger(quantity) || quantity < 0 || quantity > 50) {
     throw new GuardrailError(400, 'INVALID_QUANTITY', 'Quantity must be an integer between 0 and 50.');
   }
 
   if (quantity === 0) {
-    db.prepare('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?').run(user.id, dishId);
+    await db.execute('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [
+      user.id,
+      dishId
+    ]);
     return viewCart(db, user);
   }
 
-  const dRow = db.prepare('SELECT * FROM dishes WHERE id = ?').get(dishId) as DishRow | undefined;
+  const dRow = await db.queryOne<DishRow>('SELECT * FROM dishes WHERE id = $1', [dishId]);
   if (!dRow) {
     throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
   }
   const dish = mapDish(dRow);
 
-  const rRow = db
-    .prepare('SELECT * FROM restaurants WHERE id = ?')
-    .get(dish.restaurantId) as RestaurantRow | undefined;
+  const rRow = await db.queryOne<RestaurantRow>('SELECT * FROM restaurants WHERE id = $1', [
+    dish.restaurantId
+  ]);
   if (!rRow) {
     throw new GuardrailError(
       404,
@@ -439,7 +442,7 @@ export function addToCart(
     dishAllergens: dish.allergens
   });
 
-  const currentCart = viewCart(db, user);
+  const currentCart = await viewCart(db, user);
   if (currentCart.restaurantId && currentCart.restaurantId !== restaurant.id) {
     if (!options.replaceCart) {
       throw new GuardrailError(
@@ -448,34 +451,36 @@ export function addToCart(
         `Your cart already has items from ${currentCart.restaurantName} (${currentCart.restaurantId}). Clear the cart or pass replaceCart: true to switch to ${restaurant.name}.`
       );
     }
-    db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(user.id);
+    await db.execute('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
   }
 
   const now = new Date().toISOString();
   if (options.setAbsolute) {
-    db.prepare(`
-      INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at
-    `).run(user.id, dish.id, quantity, now);
+    await db.execute(
+      `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at`,
+      [user.id, dish.id, quantity, now]
+    );
   } else {
-    db.prepare(`
-      INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = excluded.updated_at
-    `).run(user.id, dish.id, quantity, now);
+    await db.execute(
+      `INSERT INTO cart_items (user_id, dish_id, quantity, updated_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT(user_id, dish_id) DO UPDATE SET quantity = cart_items.quantity + excluded.quantity, updated_at = excluded.updated_at`,
+      [user.id, dish.id, quantity, now]
+    );
   }
 
   return viewCart(db, user);
 }
 
-export function clearCart(db: DatabaseSync, user: User): CartSummary {
-  db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(user.id);
+export async function clearCart(db: DbClient, user: User): Promise<CartSummary> {
+  await db.execute('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
   return viewCart(db, user);
 }
 
-export function previewOrder(db: DatabaseSync, user: User): OrderPreview {
-  const cart = viewCart(db, user);
+export async function previewOrder(db: DbClient, user: User): Promise<OrderPreview> {
+  const cart = await viewCart(db, user);
   if (cart.items.length === 0 || !cart.restaurantId) {
     throw new GuardrailError(
       400,
@@ -484,10 +489,11 @@ export function previewOrder(db: DatabaseSync, user: User): OrderPreview {
     );
   }
 
-  const rRow = db
-    .prepare('SELECT is_open, name FROM restaurants WHERE id = ?')
-    .get(cart.restaurantId) as { is_open: number; name: string } | undefined;
-  const restaurantOpen = rRow?.is_open === 1;
+  const rRow = await db.queryOne<{ is_open: number; name: string }>(
+    'SELECT is_open, name FROM restaurants WHERE id = $1',
+    [cart.restaurantId]
+  );
+  const restaurantOpen = Number(rRow?.is_open) === 1;
   const restaurantName = rRow?.name ?? cart.restaurantId;
 
   for (const item of cart.items) {
@@ -508,17 +514,18 @@ export function previewOrder(db: DatabaseSync, user: User): OrderPreview {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + PREVIEW_TTL_MS).toISOString();
 
-  db.prepare(`
-    INSERT INTO order_previews (confirmation_id, user_id, cart_hash, total, requires_high_budget_confirm, expires_at, used_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
-  `).run(
-    confirmationId,
-    user.id,
-    cartHash,
-    cart.total,
-    cart.requiresHighBudgetConfirm ? 1 : 0,
-    expiresAt,
-    now.toISOString()
+  await db.execute(
+    `INSERT INTO order_previews (confirmation_id, user_id, cart_hash, total, requires_high_budget_confirm, expires_at, used_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7)`,
+    [
+      confirmationId,
+      user.id,
+      cartHash,
+      cart.total,
+      cart.requiresHighBudgetConfirm ? 1 : 0,
+      expiresAt,
+      now.toISOString()
+    ]
   );
 
   return {
@@ -532,12 +539,12 @@ export function previewOrder(db: DatabaseSync, user: User): OrderPreview {
   };
 }
 
-export function placeOrder(
-  db: DatabaseSync,
+export async function placeOrder(
+  db: DbClient,
   user: User,
   confirmationId: string,
   options: { confirmHighBudget?: boolean } = {}
-): OrderRecord {
+): Promise<OrderRecord> {
   if (!confirmationId || !confirmationId.trim()) {
     throw new GuardrailError(
       400,
@@ -546,21 +553,19 @@ export function placeOrder(
     );
   }
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const preview = db
-      .prepare('SELECT * FROM order_previews WHERE confirmation_id = ? AND user_id = ?')
-      .get(confirmationId.trim(), user.id) as
-      | {
-          confirmation_id: string;
-          user_id: string;
-          cart_hash: string;
-          total: number;
-          requires_high_budget_confirm: number;
-          expires_at: string;
-          used_at: string | null;
-        }
-      | undefined;
+  return db.withTransaction(async (tx) => {
+    const preview = await tx.queryOne<{
+      confirmation_id: string;
+      user_id: string;
+      cart_hash: string;
+      total: number;
+      requires_high_budget_confirm: number;
+      expires_at: string;
+      used_at: string | null;
+    }>(
+      'SELECT * FROM order_previews WHERE confirmation_id = $1 AND user_id = $2 FOR UPDATE',
+      [confirmationId.trim(), user.id]
+    );
 
     if (!preview) {
       throw new GuardrailError(
@@ -584,7 +589,7 @@ export function placeOrder(
       );
     }
 
-    const cart = viewCart(db, user);
+    const cart = await viewCart(tx, user);
     if (cart.items.length === 0 || !cart.restaurantId) {
       throw new GuardrailError(400, 'EMPTY_CART', 'Cart is empty.');
     }
@@ -598,10 +603,11 @@ export function placeOrder(
       );
     }
 
-    const rRow = db
-      .prepare('SELECT is_open, name FROM restaurants WHERE id = ?')
-      .get(cart.restaurantId) as { is_open: number; name: string } | undefined;
-    const restaurantOpen = rRow?.is_open === 1;
+    const rRow = await tx.queryOne<{ is_open: number; name: string }>(
+      'SELECT is_open, name FROM restaurants WHERE id = $1',
+      [cart.restaurantId]
+    );
+    const restaurantOpen = Number(rRow?.is_open) === 1;
     const restaurantName = rRow?.name ?? cart.restaurantName ?? cart.restaurantId;
 
     for (const item of cart.items) {
@@ -628,31 +634,31 @@ export function placeOrder(
     const now = new Date().toISOString();
     const orderId = `ord_${crypto.randomBytes(6).toString('hex')}`;
 
-    db.prepare('UPDATE order_previews SET used_at = ? WHERE confirmation_id = ?').run(
+    await tx.execute('UPDATE order_previews SET used_at = $1 WHERE confirmation_id = $2', [
       now,
       preview.confirmation_id
+    ]);
+
+    await tx.execute(
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, items_json, subtotal, delivery_fee, total, status, eta_minutes, delivery_address, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PLACED', $9, $10, $11, $12)`,
+      [
+        orderId,
+        user.id,
+        cart.restaurantId,
+        restaurantName,
+        JSON.stringify(cart.items),
+        cart.subtotal,
+        cart.deliveryFee,
+        cart.total,
+        cart.etaMinutes ?? 30,
+        user.address,
+        now,
+        now
+      ]
     );
 
-    db.prepare(`
-      INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, items_json, subtotal, delivery_fee, total, status, eta_minutes, delivery_address, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLACED', ?, ?, ?, ?)
-    `).run(
-      orderId,
-      user.id,
-      cart.restaurantId,
-      restaurantName,
-      JSON.stringify(cart.items),
-      cart.subtotal,
-      cart.deliveryFee,
-      cart.total,
-      cart.etaMinutes ?? 30,
-      user.address,
-      now,
-      now
-    );
-
-    db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(user.id);
-    db.exec('COMMIT');
+    await tx.execute('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
 
     return {
       id: orderId,
@@ -669,13 +675,10 @@ export function placeOrder(
       createdAt: now,
       updatedAt: now
     };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 }
 
-function advanceOrderLifecycle(db: DatabaseSync, order: OrderRecord): OrderRecord {
+async function advanceOrderLifecycle(db: DbClient, order: OrderRecord): Promise<OrderRecord> {
   if (order.status === 'CANCELLED' || order.status === 'DELIVERED') return order;
   const rawStep = Number(process.env.ORDER_STEP_INTERVAL_MS ?? 15000);
   const stepMs = Number.isFinite(rawStep) && rawStep >= 100 ? rawStep : 15000;
@@ -688,29 +691,36 @@ function advanceOrderLifecycle(db: DatabaseSync, order: OrderRecord): OrderRecor
   const currentIdx = ORDER_LIFECYCLE.indexOf(order.status);
   if (targetIdx > currentIdx) {
     const now = new Date().toISOString();
-    db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?').run(
-      targetStatus,
-      now,
-      order.id,
-      order.userId
+    await db.execute(
+      'UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4',
+      [targetStatus, now, order.id, order.userId]
     );
     return { ...order, status: targetStatus, updatedAt: now };
   }
   return order;
 }
 
-export function trackOrder(db: DatabaseSync, user: User, orderId: string): OrderRecord {
-  const row = db
-    .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?')
-    .get(orderId, user.id) as OrderRow | undefined;
+export async function trackOrder(
+  db: DbClient,
+  user: User,
+  orderId: string
+): Promise<OrderRecord> {
+  const row = await db.queryOne<OrderRow>(
+    'SELECT * FROM orders WHERE id = $1 AND user_id = $2',
+    [orderId, user.id]
+  );
   if (!row) {
     throw new GuardrailError(404, 'ORDER_NOT_FOUND', `Order '${orderId}' not found for this user.`);
   }
   return advanceOrderLifecycle(db, mapOrderRow(row));
 }
 
-export function cancelOrder(db: DatabaseSync, user: User, orderId: string): OrderRecord {
-  const order = trackOrder(db, user, orderId);
+export async function cancelOrder(
+  db: DbClient,
+  user: User,
+  orderId: string
+): Promise<OrderRecord> {
+  const order = await trackOrder(db, user, orderId);
   if (order.status === 'CANCELLED') return order;
   if (order.status === 'OUT_FOR_DELIVERY' || order.status === 'DELIVERED') {
     throw new GuardrailError(
@@ -720,15 +730,17 @@ export function cancelOrder(db: DatabaseSync, user: User, orderId: string): Orde
     );
   }
   const now = new Date().toISOString();
-  db.prepare(
-    "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND user_id = ?"
-  ).run(now, orderId, user.id);
+  await db.execute(
+    "UPDATE orders SET status = 'CANCELLED', updated_at = $1 WHERE id = $2 AND user_id = $3",
+    [now, orderId, user.id]
+  );
   return { ...order, status: 'CANCELLED', updatedAt: now };
 }
 
-export function listUserOrders(db: DatabaseSync, user: User): OrderRecord[] {
-  const rows = db
-    .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
-    .all(user.id) as unknown as OrderRow[];
-  return rows.map((row) => advanceOrderLifecycle(db, mapOrderRow(row)));
+export async function listUserOrders(db: DbClient, user: User): Promise<OrderRecord[]> {
+  const rows = await db.query<OrderRow>(
+    'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20',
+    [user.id]
+  );
+  return Promise.all(rows.map((row) => advanceOrderLifecycle(db, mapOrderRow(row))));
 }

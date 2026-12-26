@@ -2,8 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
-import { initSchema } from '../src/db/database.js';
+import { createInMemoryDb, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createTwiggyServer } from '../src/server.js';
 import {
@@ -14,7 +13,7 @@ import {
 import type { GroupOrderView } from '../src/services/group-orders.js';
 
 describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', () => {
-  let db: DatabaseSync;
+  let db: DbClient;
   let server: http.Server;
   let baseUrl: string;
   let savedWeatherFlag: string | undefined;
@@ -37,11 +36,9 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     savedWeatherFlag = process.env.ENABLE_WEATHER_FETCH;
     process.env.ENABLE_WEATHER_FETCH = 'false';
 
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA foreign_keys = ON;');
-    initSchema(db);
-    seedDatabase(db);
-    server = createTwiggyServer(db);
+    db = await createInMemoryDb();
+    await seedDatabase(db);
+    server = await createTwiggyServer(db);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
@@ -56,7 +53,7 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
-    db.close();
+    await db.close();
   });
 
   it('computes all 5 meal windows deterministically and degrades weather gracefully', async () => {
@@ -102,9 +99,9 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     const outsider = await createEval('veg', [], 'Outsider');
 
     // Closed restaurant cannot start a group order
-    const closedRest = db
-      .prepare('SELECT id FROM restaurants WHERE is_open = 0 LIMIT 1')
-      .get() as { id: string };
+    const closedRest = (await db.queryOne<{ id: string }>(
+      'SELECT id FROM restaurants WHERE is_open = 0 LIMIT 1'
+    ))!;
     const closedRes = await fetch(`${baseUrl}/api/group-orders`, {
       method: 'POST',
       headers: {
@@ -116,15 +113,13 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     assert.equal(closedRes.status, 409);
 
     // Find an open restaurant with at least 1 non-Jain dish and 1 Jain dish (no peanut)
-    const openRest = db
-      .prepare(
-        `SELECT r.id FROM restaurants r
-         WHERE r.is_open = 1
-           AND EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = r.id AND d.veg_type = 'veg' AND d.jain_friendly = 1 AND d.allergens_json NOT LIKE '%peanut%')
-           AND EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = r.id AND d.jain_friendly = 0)
-         LIMIT 1`
-      )
-      .get() as { id: string };
+    const openRest = (await db.queryOne<{ id: string }>(
+      `SELECT r.id FROM restaurants r
+       WHERE r.is_open = 1
+         AND EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = r.id AND d.veg_type = 'veg' AND d.jain_friendly = 1 AND d.allergens_json NOT LIKE '%peanut%')
+         AND EXISTS (SELECT 1 FROM dishes d WHERE d.restaurant_id = r.id AND d.jain_friendly = 0)
+       LIMIT 1`
+    ))!;
 
     const createRes = await fetch(`${baseUrl}/api/group-orders`, {
       method: 'POST',
@@ -139,16 +134,16 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     assert.match(group.inviteCode, /^grp_/);
     assert.equal(group.status, 'OPEN');
 
-    const safeJainDish = db
-      .prepare(
-        `SELECT id FROM dishes
-         WHERE restaurant_id = ? AND veg_type = 'veg' AND jain_friendly = 1 AND allergens_json NOT LIKE '%peanut%'
-         LIMIT 1`
-      )
-      .get(openRest.id) as { id: string };
-    const nonJainDish = db
-      .prepare('SELECT id FROM dishes WHERE restaurant_id = ? AND jain_friendly = 0 LIMIT 1')
-      .get(openRest.id) as { id: string };
+    const safeJainDish = (await db.queryOne<{ id: string }>(
+      `SELECT id FROM dishes
+       WHERE restaurant_id = $1 AND veg_type = 'veg' AND jain_friendly = 1 AND allergens_json NOT LIKE '%peanut%'
+       LIMIT 1`,
+      [openRest.id]
+    ))!;
+    const nonJainDish = (await db.queryOne<{ id: string }>(
+      'SELECT id FROM dishes WHERE restaurant_id = $1 AND jain_friendly = 0 LIMIT 1',
+      [openRest.id]
+    ))!;
 
     // Host can add non-Jain dish
     const hostAdd = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/items`, {
@@ -187,11 +182,10 @@ describe('ISSUE-008 Bonus features (context, weather fallback, group orders)', (
     assert.equal(updated.itemCount, 3);
 
     // Dish from a different restaurant is blocked (409)
-    const otherDish = db
-      .prepare(
-        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.restaurant_id != ? LIMIT 1'
-      )
-      .get(openRest.id) as { id: string };
+    const otherDish = (await db.queryOne<{ id: string }>(
+      'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.restaurant_id != $1 LIMIT 1',
+      [openRest.id]
+    ))!;
     const crossRest = await fetch(`${baseUrl}/api/group-orders/${group.inviteCode}/items`, {
       method: 'POST',
       headers: {

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/database.js';
 import type { User, VegType } from '../types.js';
 import {
   DELIVERY_FEE,
@@ -55,24 +55,23 @@ interface GroupOrderItemRow {
   unit_price: number;
 }
 
-function hydrateGroupOrder(db: DatabaseSync, row: GroupOrderRow): GroupOrderView {
-  const itemRows = db
-    .prepare(
-      `SELECT participant_user_id, participant_name, dish_id, dish_name, quantity, unit_price
-       FROM group_order_items
-       WHERE group_order_id = ?
-       ORDER BY participant_name ASC, dish_name ASC`
-    )
-    .all(row.id) as unknown as GroupOrderItemRow[];
+async function hydrateGroupOrder(db: DbClient, row: GroupOrderRow): Promise<GroupOrderView> {
+  const itemRows = await db.query<GroupOrderItemRow>(
+    `SELECT participant_user_id, participant_name, dish_id, dish_name, quantity, unit_price
+     FROM group_order_items
+     WHERE group_order_id = $1
+     ORDER BY participant_name ASC, dish_name ASC`,
+    [row.id]
+  );
 
   const items: GroupOrderItemView[] = itemRows.map((i) => ({
     participantUserId: i.participant_user_id,
     participantName: i.participant_name,
     dishId: i.dish_id,
     dishName: i.dish_name,
-    quantity: i.quantity,
-    unitPrice: i.unit_price,
-    lineTotal: i.unit_price * i.quantity
+    quantity: Number(i.quantity),
+    unitPrice: Number(i.unit_price),
+    lineTotal: Number(i.unit_price) * Number(i.quantity)
   }));
 
   const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
@@ -97,18 +96,19 @@ function hydrateGroupOrder(db: DatabaseSync, row: GroupOrderRow): GroupOrderView
   };
 }
 
-export function createGroupOrder(
-  db: DatabaseSync,
+export async function createGroupOrder(
+  db: DbClient,
   hostUser: User,
   restaurantId: string
-): GroupOrderView {
-  const rRow = db
-    .prepare('SELECT id, name, is_open FROM restaurants WHERE id = ?')
-    .get(restaurantId.trim()) as { id: string; name: string; is_open: number } | undefined;
+): Promise<GroupOrderView> {
+  const rRow = await db.queryOne<{ id: string; name: string; is_open: number }>(
+    'SELECT id, name, is_open FROM restaurants WHERE id = $1',
+    [restaurantId.trim()]
+  );
   if (!rRow) {
     throw new GuardrailError(404, 'RESTAURANT_NOT_FOUND', `Restaurant '${restaurantId}' not found.`);
   }
-  if (rRow.is_open !== 1) {
+  if (Number(rRow.is_open) !== 1) {
     throw new GuardrailError(
       409,
       'RESTAURANT_CLOSED',
@@ -120,55 +120,64 @@ export function createGroupOrder(
   const inviteCode = `grp_${crypto.randomBytes(6).toString('hex')}`;
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO group_orders (id, invite_code, host_user_id, restaurant_id, restaurant_name, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?)`
-  ).run(id, inviteCode, hostUser.id, rRow.id, rRow.name, now, now);
+     VALUES ($1, $2, $3, $4, $5, 'OPEN', $6, $7)`,
+    [id, inviteCode, hostUser.id, rRow.id, rRow.name, now, now]
+  );
 
-  const row = db
-    .prepare('SELECT * FROM group_orders WHERE id = ?')
-    .get(id) as unknown as GroupOrderRow;
+  const row = await db.queryOne<GroupOrderRow>('SELECT * FROM group_orders WHERE id = $1', [id]);
+  if (!row) {
+    throw new GuardrailError(500, 'GROUP_ORDER_CREATE_FAILED', 'Failed to load created group order.');
+  }
   return hydrateGroupOrder(db, row);
 }
 
-export function getGroupOrderByInvite(db: DatabaseSync, inviteCode: string): GroupOrderView {
-  const row = db
-    .prepare('SELECT * FROM group_orders WHERE invite_code = ?')
-    .get(inviteCode.trim()) as GroupOrderRow | undefined;
+export async function getGroupOrderByInvite(
+  db: DbClient,
+  inviteCode: string
+): Promise<GroupOrderView> {
+  const row = await db.queryOne<GroupOrderRow>(
+    'SELECT * FROM group_orders WHERE invite_code = $1',
+    [inviteCode.trim()]
+  );
   if (!row) {
     throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
   }
   return hydrateGroupOrder(db, row);
 }
 
-export function listUserGroupOrders(db: DatabaseSync, userId: string): GroupOrderView[] {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT g.*
-       FROM group_orders g
-       LEFT JOIN group_order_items i ON i.group_order_id = g.id
-       WHERE g.host_user_id = ? OR i.participant_user_id = ?
-       ORDER BY g.created_at DESC
-       LIMIT 10`
-    )
-    .all(userId, userId) as unknown as GroupOrderRow[];
-  return rows.map((row) => hydrateGroupOrder(db, row));
+export async function listUserGroupOrders(
+  db: DbClient,
+  userId: string
+): Promise<GroupOrderView[]> {
+  const rows = await db.query<GroupOrderRow>(
+    `SELECT DISTINCT g.*
+     FROM group_orders g
+     LEFT JOIN group_order_items i ON i.group_order_id = g.id
+     WHERE g.host_user_id = $1 OR i.participant_user_id = $2
+     ORDER BY g.created_at DESC
+     LIMIT 10`,
+    [userId, userId]
+  );
+  return Promise.all(rows.map((row) => hydrateGroupOrder(db, row)));
 }
 
-export function addGroupOrderItem(
-  db: DatabaseSync,
+export async function addGroupOrderItem(
+  db: DbClient,
   participantUser: User,
   inviteCode: string,
   dishId: string,
   quantity: number
-): GroupOrderView {
+): Promise<GroupOrderView> {
   if (!Number.isInteger(quantity) || quantity < 0 || quantity > 20) {
     throw new GuardrailError(400, 'INVALID_QUANTITY', 'Quantity must be an integer between 0 and 20.');
   }
 
-  const groupRow = db
-    .prepare('SELECT * FROM group_orders WHERE invite_code = ?')
-    .get(inviteCode.trim()) as GroupOrderRow | undefined;
+  const groupRow = await db.queryOne<GroupOrderRow>(
+    'SELECT * FROM group_orders WHERE invite_code = $1',
+    [inviteCode.trim()]
+  );
   if (!groupRow) {
     throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
   }
@@ -177,33 +186,31 @@ export function addGroupOrderItem(
   }
 
   if (quantity === 0) {
-    db.prepare(
-      'DELETE FROM group_order_items WHERE group_order_id = ? AND participant_user_id = ? AND dish_id = ?'
-    ).run(groupRow.id, participantUser.id, dishId.trim());
+    await db.execute(
+      'DELETE FROM group_order_items WHERE group_order_id = $1 AND participant_user_id = $2 AND dish_id = $3',
+      [groupRow.id, participantUser.id, dishId.trim()]
+    );
     return hydrateGroupOrder(db, groupRow);
   }
 
-  const dish = db
-    .prepare(
-      `SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.allergens_json, d.price,
-              r.name AS restaurant_name, r.is_open
-       FROM dishes d
-       JOIN restaurants r ON r.id = d.restaurant_id
-       WHERE d.id = ?`
-    )
-    .get(dishId.trim()) as
-    | {
-        id: string;
-        restaurant_id: string;
-        name: string;
-        veg_type: VegType;
-        jain_friendly: number;
-        allergens_json: string;
-        price: number;
-        restaurant_name: string;
-        is_open: number;
-      }
-    | undefined;
+  const dish = await db.queryOne<{
+    id: string;
+    restaurant_id: string;
+    name: string;
+    veg_type: VegType;
+    jain_friendly: number;
+    allergens_json: string;
+    price: number;
+    restaurant_name: string;
+    is_open: number;
+  }>(
+    `SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.allergens_json, d.price,
+            r.name AS restaurant_name, r.is_open
+     FROM dishes d
+     JOIN restaurants r ON r.id = d.restaurant_id
+     WHERE d.id = $1`,
+    [dishId.trim()]
+  );
 
   if (!dish) {
     throw new GuardrailError(404, 'DISH_NOT_FOUND', `Dish '${dishId}' not found.`);
@@ -220,47 +227,49 @@ export function addGroupOrderItem(
     userDiet: participantUser.diet,
     userAllergens: participantUser.allergens,
     restaurantName: dish.restaurant_name,
-    restaurantIsOpen: dish.is_open === 1,
+    restaurantIsOpen: Number(dish.is_open) === 1,
     dishName: dish.name,
     dishVegType: dish.veg_type,
-    dishJainFriendly: dish.jain_friendly === 1,
+    dishJainFriendly: Number(dish.jain_friendly) === 1,
     dishAllergens: JSON.parse(dish.allergens_json) as string[]
   });
 
   const now = new Date().toISOString();
-  db.prepare(
+  await db.execute(
     `INSERT INTO group_order_items (
        group_order_id, participant_user_id, participant_name, dish_id, dish_name, quantity, unit_price, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT(group_order_id, participant_user_id, dish_id) DO UPDATE SET
        quantity = excluded.quantity,
-       updated_at = excluded.updated_at`
-  ).run(
-    groupRow.id,
-    participantUser.id,
-    participantUser.name,
-    dish.id,
-    dish.name,
-    quantity,
-    dish.price,
-    now
+       updated_at = excluded.updated_at`,
+    [
+      groupRow.id,
+      participantUser.id,
+      participantUser.name,
+      dish.id,
+      dish.name,
+      quantity,
+      Number(dish.price),
+      now
+    ]
   );
 
-  db.prepare('UPDATE group_orders SET updated_at = ? WHERE id = ?').run(now, groupRow.id);
-  const refreshed = db
-    .prepare('SELECT * FROM group_orders WHERE id = ?')
-    .get(groupRow.id) as unknown as GroupOrderRow;
-  return hydrateGroupOrder(db, refreshed);
+  await db.execute('UPDATE group_orders SET updated_at = $1 WHERE id = $2', [now, groupRow.id]);
+  const refreshed = await db.queryOne<GroupOrderRow>('SELECT * FROM group_orders WHERE id = $1', [
+    groupRow.id
+  ]);
+  return hydrateGroupOrder(db, refreshed ?? groupRow);
 }
 
-export function closeGroupOrder(
-  db: DatabaseSync,
+export async function closeGroupOrder(
+  db: DbClient,
   actorUser: User,
   inviteCode: string
-): GroupOrderView {
-  const row = db
-    .prepare('SELECT * FROM group_orders WHERE invite_code = ?')
-    .get(inviteCode.trim()) as GroupOrderRow | undefined;
+): Promise<GroupOrderView> {
+  const row = await db.queryOne<GroupOrderRow>(
+    'SELECT * FROM group_orders WHERE invite_code = $1',
+    [inviteCode.trim()]
+  );
   if (!row) {
     throw new GuardrailError(404, 'GROUP_ORDER_NOT_FOUND', `Group order '${inviteCode}' not found.`);
   }
@@ -272,12 +281,12 @@ export function closeGroupOrder(
     );
   }
   const now = new Date().toISOString();
-  db.prepare("UPDATE group_orders SET status = 'CLOSED', updated_at = ? WHERE id = ?").run(
-    now,
-    row.id
+  await db.execute(
+    "UPDATE group_orders SET status = 'CLOSED', updated_at = $1 WHERE id = $2",
+    [now, row.id]
   );
-  const refreshed = db
-    .prepare('SELECT * FROM group_orders WHERE id = ?')
-    .get(row.id) as unknown as GroupOrderRow;
-  return hydrateGroupOrder(db, refreshed);
+  const refreshed = await db.queryOne<GroupOrderRow>('SELECT * FROM group_orders WHERE id = $1', [
+    row.id
+  ]);
+  return hydrateGroupOrder(db, refreshed ?? { ...row, status: 'CLOSED', updated_at: now });
 }

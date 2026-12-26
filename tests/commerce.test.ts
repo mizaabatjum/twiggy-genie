@@ -2,8 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
-import { initSchema } from '../src/db/database.js';
+import { createInMemoryDb, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { handleAuthRequest } from '../src/auth/routes.js';
 import { handleCommerceRequest } from '../src/routes/commerce.js';
@@ -15,7 +14,7 @@ interface JsonResponse<T = Record<string, unknown>> {
 }
 
 describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
-  let db: DatabaseSync;
+  let db: DbClient;
   let server: http.Server;
   let baseUrl: string;
 
@@ -55,10 +54,8 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     process.env.ORDER_STEP_INTERVAL_MS = '120';
     process.env.ORDER_SSE_POLL_MS = '100';
 
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA foreign_keys = ON;');
-    initSchema(db);
-    seedDatabase(db);
+    db = await createInMemoryDb();
+    await seedDatabase(db);
 
     server = http.createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -88,7 +85,7 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
-    db.close();
+    await db.close();
   });
 
   it('GET /api/health reports seeded dataset counts', async () => {
@@ -151,11 +148,9 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
 
   it('enforces closed restaurant, diet, allergen, and single-restaurant cart rules', async () => {
     const nonveg = await createEval('nonveg', [], 'Bengaluru');
-    const closedDish = db
-      .prepare(
-        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 0 LIMIT 1'
-      )
-      .get() as { id: string };
+    const closedDish = (await db.queryOne<{ id: string }>(
+      'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 0 LIMIT 1'
+    ))!;
     const closedRes = await request<{ code: string }>('POST', '/api/cart/items', {
       token: nonveg.token,
       body: { dishId: closedDish.id, quantity: 1 }
@@ -164,11 +159,9 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     assert.equal(closedRes.data.code, 'RESTAURANT_CLOSED');
 
     const jainUser = await createEval('jain', [], 'Bengaluru');
-    const nonJainDish = db
-      .prepare(
-        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.jain_friendly = 0 LIMIT 1'
-      )
-      .get() as { id: string };
+    const nonJainDish = (await db.queryOne<{ id: string }>(
+      'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.jain_friendly = 0 LIMIT 1'
+    ))!;
     const dietRes = await request<{ code: string }>('POST', '/api/cart/items', {
       token: jainUser.token,
       body: { dishId: nonJainDish.id, quantity: 1 }
@@ -177,11 +170,9 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     assert.equal(dietRes.data.code, 'DIET_VIOLATION');
 
     const eggAllergy = await createEval('eggetarian', ['egg'], 'Bengaluru');
-    const eggDish = db
-      .prepare(
-        "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'egg' LIMIT 1"
-      )
-      .get() as { id: string };
+    const eggDish = (await db.queryOne<{ id: string }>(
+      "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.veg_type = 'egg' LIMIT 1"
+    ))!;
     const allergyRes = await request<{ code: string }>('POST', '/api/cart/items', {
       token: eggAllergy.token,
       body: { dishId: eggDish.id, quantity: 1 }
@@ -190,15 +181,13 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
     assert.equal(allergyRes.data.code, 'ALLERGEN_VIOLATION');
 
     // Single-restaurant cart enforcement & replaceCart override
-    const twoDishes = db
-      .prepare(
-        `SELECT d.id, d.restaurant_id FROM dishes d
-         JOIN restaurants r ON r.id = d.restaurant_id
-         WHERE r.is_open = 1
-         GROUP BY d.restaurant_id
-         LIMIT 2`
-      )
-      .all() as unknown as Array<{ id: string; restaurant_id: string }>;
+    const twoDishes = await db.query<{ id: string; restaurant_id: string }>(
+      `SELECT MIN(d.id) AS id, d.restaurant_id FROM dishes d
+       JOIN restaurants r ON r.id = d.restaurant_id
+       WHERE r.is_open = 1
+       GROUP BY d.restaurant_id
+       LIMIT 2`
+    );
     assert.equal(twoDishes.length, 2);
 
     const add1 = await request<CartSummary>('POST', '/api/cart/items', {
@@ -234,11 +223,9 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
   it('enforces confirmation_id hash, single-use, expiry, >₹2,000 gate, and isolation', async () => {
     const a = await createEval('nonveg', [], 'Bengaluru');
     const b = await createEval('nonveg', [], 'Bengaluru');
-    const dish = db
-      .prepare(
-        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price >= 250 LIMIT 1'
-      )
-      .get() as { id: string };
+    const dish = (await db.queryOne<{ id: string }>(
+      'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price >= 250 LIMIT 1'
+    ))!;
 
     await request('POST', '/api/cart/items', {
       token: a.token,
@@ -324,10 +311,10 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
       body: { dishId: dish.id, quantity: 1 }
     });
     const expPreview = await request<OrderPreview>('POST', '/api/cart/preview', { token: a.token });
-    db.prepare('UPDATE order_previews SET expires_at = ? WHERE confirmation_id = ?').run(
+    await db.execute('UPDATE order_previews SET expires_at = $1 WHERE confirmation_id = $2', [
       new Date(Date.now() - 60_000).toISOString(),
       expPreview.data.confirmationId
-    );
+    ]);
     const expiredRes = await request<{ code: string }>('POST', '/api/orders', {
       token: a.token,
       body: { confirmationId: expPreview.data.confirmationId }
@@ -339,11 +326,9 @@ describe('ISSUE-004 Commerce API, order lifecycle, and SSE', () => {
   it('streams order lifecycle updates over SSE and enforces cancel rules', async () => {
     const a = await createEval('nonveg', [], 'Bengaluru');
     const b = await createEval('nonveg', [], 'Bengaluru');
-    const dish = db
-      .prepare(
-        'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price < 400 LIMIT 1'
-      )
-      .get() as { id: string };
+    const dish = (await db.queryOne<{ id: string }>(
+      'SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open = 1 AND d.price < 400 LIMIT 1'
+    ))!;
 
     await request('POST', '/api/cart/items', {
       token: a.token,

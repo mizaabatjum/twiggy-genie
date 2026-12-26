@@ -2,10 +2,9 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
-import { initSchema } from '../src/db/database.js';
+import { createDatabase, createInMemoryDb, type DbClient } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { createTwiggyServer } from '../src/server.js';
+import { createTwiggyServer, maskSensitiveTokens, resolveClientIp } from '../src/server.js';
 import {
   GEMINI_DEFAULT_MODEL,
   estimateLlmCostUsd,
@@ -13,7 +12,7 @@ import {
 } from '../src/agent/loop.js';
 
 describe('ISSUE-006 Genie agent routes and chat isolation', () => {
-  let db: DatabaseSync;
+  let db: DbClient;
   let server: http.Server;
   let baseUrl: string;
   let savedGeminiKey: string | undefined;
@@ -32,11 +31,9 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     savedGeminiKey = process.env.GEMINI_API_KEY;
     delete process.env.GEMINI_API_KEY;
 
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA foreign_keys = ON;');
-    initSchema(db);
-    seedDatabase(db);
-    server = createTwiggyServer(db);
+    db = await createInMemoryDb();
+    await seedDatabase(db);
+    server = await createTwiggyServer(db);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
@@ -48,7 +45,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );
-    db.close();
+    await db.close();
   });
 
   it('uses allowed Gemini default model and configures provider cleanly', () => {
@@ -74,9 +71,10 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     const a = await mintEvalToken();
     const b = await mintEvalToken();
     const now = new Date().toISOString();
-    db.prepare(
-      'INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run('msg_a1', a.userId, 'user', 'private veg request', '[]', now);
+    await db.execute(
+      'INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      ['msg_a1', a.userId, 'user', 'private veg request', '[]', now]
+    );
 
     const histA = (await (
       await fetch(`${baseUrl}/api/chat/history`, {
@@ -138,6 +136,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
     assert.ok(csp && csp.includes("default-src 'self'"), 'Expected CSP header');
     assert.equal(health.headers.get('x-frame-options'), 'DENY');
     assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('referrer-policy'), 'no-referrer');
 
     const a = await mintEvalToken();
     let hitRateLimit = false;
@@ -159,5 +158,49 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
       }
     }
     assert.equal(hitRateLimit, true, 'Expected /api/chat rate limit after 30 requests');
+  });
+
+  it('uses rightmost X-Forwarded-For IP only when TRUST_PROXY is enabled', () => {
+    const spoofedReq = {
+      headers: { 'x-forwarded-for': '203.0.113.99, 198.51.100.42' },
+      socket: { remoteAddress: '10.0.0.5' }
+    } as unknown as http.IncomingMessage;
+
+    assert.equal(resolveClientIp(spoofedReq, false), '10.0.0.5');
+    assert.equal(resolveClientIp(spoofedReq, true), '198.51.100.42');
+
+    const noHeaderReq = {
+      headers: {},
+      socket: { remoteAddress: '10.0.0.7' }
+    } as unknown as http.IncomingMessage;
+    assert.equal(resolveClientIp(noHeaderReq, true), '10.0.0.7');
+  });
+
+  it('initializes PGlite via dynamic import and respects onlyIfEmpty seeding', async () => {
+    const tempDb = await createDatabase();
+    try {
+      const first = await seedDatabase(tempDb, undefined, { onlyIfEmpty: true });
+      assert.equal(first.restaurants, 120);
+      assert.equal(first.dishes, 3000);
+
+      // Mutate one restaurant name and confirm onlyIfEmpty skips overwriting it
+      await tempDb.execute("UPDATE restaurants SET name = 'KEEP_CUSTOM' WHERE id = 'R001'");
+      await seedDatabase(tempDb, undefined, { onlyIfEmpty: true });
+      const row = await tempDb.queryOne<{ name: string }>(
+        "SELECT name FROM restaurants WHERE id = 'R001'"
+      );
+      assert.equal(row?.name, 'KEEP_CUSTOM');
+    } finally {
+      await tempDb.close();
+    }
+  });
+
+  it('masks sensitive tokens and database credentials in log output', () => {
+    const raw =
+      'Auth Bearer secret.tok-123 failed on postgresql://admin:SuperSecretPass@ep-cool.neon.tech/neondb';
+    const masked = maskSensitiveTokens(raw);
+    assert.doesNotMatch(masked, /secret\.tok-123/);
+    assert.doesNotMatch(masked, /SuperSecretPass/);
+    assert.match(masked, /\[REDACTED\]/);
   });
 });

@@ -2,8 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
-import { getDb } from './db/database.js';
+import { getDb, resetDbInstance, type DbClient } from './db/database.js';
 import { seedDatabase } from './db/seed.js';
 import { AuthError, requireUser } from './auth/service.js';
 import { handleAuthRequest, readJsonBody, sendJson } from './auth/routes.js';
@@ -32,10 +31,48 @@ function applyCorsHeaders(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (isTrustProxyEnabled()) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
   );
+}
+
+export function maskSensitiveTokens(text: string): string {
+  return text
+    .replace(/\bAIzaSy[A-Za-z0-9_-]{33}\b/g, '[REDACTED_GEMINI_KEY]')
+    .replace(/\bgithub_pat_[0-9a-zA-Z_]{82}\b/g, '[REDACTED_GITHUB_PAT]')
+    .replace(/\bsk-ant-[a-zA-Z0-9_-]{32,}\b/g, '[REDACTED_ANTHROPIC_KEY]')
+    .replace(/\bsk-proj-[a-zA-Z0-9_-]{32,}\b/g, '[REDACTED_OPENAI_KEY]')
+    .replace(/\bsk_live_[0-9a-zA-Z]{24}\b/g, '[REDACTED_STRIPE_KEY]')
+    .replace(/(Bearer\s+)[A-Za-z0-9\-_.]+/gi, '$1[REDACTED]')
+    .replace(/(postgres(?:ql)?:\/\/[^:]+:)[^@]+(@)/gi, '$1[REDACTED]$2');
+}
+
+export function isTrustProxyEnabled(): boolean {
+  const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+export function resolveClientIp(req: http.IncomingMessage, trustProxy = isTrustProxyEnabled()): string {
+  if (trustProxy) {
+    const header = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(header) ? header.join(',') : header;
+    if (raw) {
+      const parts = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (parts.length > 0) {
+        // Cloud Run GFE appends the connecting client IP to the right of X-Forwarded-For.
+        return parts[parts.length - 1];
+      }
+    }
+  }
+  return req.socket.remoteAddress ?? 'unknown';
 }
 
 interface RateLimitBucket {
@@ -110,12 +147,9 @@ function tryServeStatic(res: http.ServerResponse, pathname: string, webDistDir: 
   return true;
 }
 
-export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
-  const db = customDb ?? getDb();
-  const rCount = (db.prepare('SELECT COUNT(*) AS c FROM restaurants').get() as { c: number }).c;
-  if (rCount === 0) {
-    seedDatabase(db);
-  }
+export async function createTwiggyServer(customDb?: DbClient): Promise<http.Server> {
+  const db = customDb ?? (await getDb());
+  await seedDatabase(db, undefined, { onlyIfEmpty: true });
 
   const webDistDir = path.resolve(process.cwd(), 'web', 'dist');
   const checkRateLimit = createRateLimiter();
@@ -131,7 +165,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
     }
 
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const clientIp = req.socket.remoteAddress ?? 'unknown';
+    const clientIp = resolveClientIp(req);
 
     if (method === 'POST') {
       const isAuthRoute =
@@ -158,7 +192,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
     (async () => {
       if (url.pathname === '/mcp') {
         try {
-          const { user } = requireUser(db, req.headers.authorization);
+          const { user } = await requireUser(db, req.headers.authorization);
           await handleMcpHttpRequest(req, res, db, user);
         } catch (err) {
           if (err instanceof AuthError) {
@@ -172,8 +206,8 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
       if (method === 'GET' && url.pathname === '/api/chat/history') {
         try {
-          const { user } = requireUser(db, req.headers.authorization);
-          sendJson(res, 200, { messages: getChatHistory(db, user.id) });
+          const { user } = await requireUser(db, req.headers.authorization);
+          sendJson(res, 200, { messages: await getChatHistory(db, user.id) });
         } catch (err) {
           if (err instanceof AuthError) {
             sendJson(res, err.status, { error: err.message, code: err.code });
@@ -186,8 +220,8 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
       if (method === 'DELETE' && url.pathname === '/api/chat/history') {
         try {
-          const { user } = requireUser(db, req.headers.authorization);
-          clearChatHistory(db, user.id);
+          const { user } = await requireUser(db, req.headers.authorization);
+          await clearChatHistory(db, user.id);
           sendJson(res, 200, { ok: true });
         } catch (err) {
           if (err instanceof AuthError) {
@@ -201,7 +235,7 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
       if (method === 'POST' && url.pathname === '/api/chat') {
         try {
-          const { user, token } = requireUser(db, req.headers.authorization);
+          const { user, token } = await requireUser(db, req.headers.authorization);
           const body = await readJsonBody(req);
           const message = typeof body.message === 'string' ? body.message.trim() : '';
           if (!message) {
@@ -284,9 +318,11 @@ export function createTwiggyServer(customDb?: DatabaseSync): http.Server {
 
       sendJson(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
     })().catch((err: unknown) => {
+      const safeMsg = maskSensitiveTokens(err instanceof Error ? err.message : String(err));
+      console.error('Unhandled request error:', safeMsg);
       if (!res.headersSent) {
         sendJson(res, 500, {
-          error: err instanceof Error ? err.message : 'Internal server error',
+          error: 'Internal server error',
           code: 'INTERNAL_ERROR'
         });
       }
@@ -304,8 +340,37 @@ if (isMain) {
     process.loadEnvFile(envPath);
   }
   const port = Number(process.env.PORT ?? 3000);
-  const server = createTwiggyServer();
-  server.listen(port, () => {
-    console.log(`Twiggy Genie server listening on http://127.0.0.1:${port} (MCP at /mcp)`);
-  });
+  createTwiggyServer()
+    .then((server) => {
+      server.listen(port, () => {
+        console.log(`Twiggy Genie server listening on http://0.0.0.0:${port} (MCP at /mcp)`);
+      });
+
+      let shuttingDown = false;
+      const shutdown = (signal: NodeJS.Signals) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log(`Received ${signal}, shutting down gracefully...`);
+        server.closeIdleConnections?.();
+        const drainTimer = setTimeout(() => {
+          server.closeAllConnections?.();
+        }, 2_000);
+        drainTimer.unref();
+        server.close(() => {
+          clearTimeout(drainTimer);
+          resetDbInstance()
+            .then(() => process.exit(0))
+            .catch(() => process.exit(1));
+        });
+        setTimeout(() => process.exit(1), 10_000).unref();
+      };
+
+      process.on('SIGTERM', shutdown);
+      process.on('SIGINT', shutdown);
+    })
+    .catch((err: unknown) => {
+      const safeMsg = maskSensitiveTokens(err instanceof Error ? err.message : String(err));
+      console.error('Failed to start Twiggy Genie server:', safeMsg);
+      process.exit(1);
+    });
 }

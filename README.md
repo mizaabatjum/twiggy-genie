@@ -11,14 +11,14 @@ Order food safely from any MCP-compatible AI assistant or Twiggy Genie's streami
 * **Bonus features (`ISSUE-008`):** Web Speech API voice input/output (`en-IN`, graceful fallback), Hinglish support, shared-link group orders with per-participant diet/allergen guardrails and host-only close, and time-of-day/weather suggestions (`GET /api/suggestions/context` via cached Open-Meteo with offline fallback).
 
 ## Quick Start
-Requires Node.js 24+ (uses built-in `node:sqlite`, zero native addons).
+Requires Node.js 24+. Uses PostgreSQL (`DATABASE_URL`, e.g. Neon) in production and in-process PGlite automatically when `DATABASE_URL` is unset.
 
 ```bash
 npm install
-cp .env.example .env   # add GEMINI_API_KEY for live Genie chat & M6 evals
-npm run seed           # seeds 120 restaurants and 3,000 dishes into twiggy.db
+cp .env.example .env   # add GEMINI_API_KEY (and optional DATABASE_URL for Neon)
+npm run seed           # seeds 120 restaurants and 3,000 dishes
 npm run build          # builds dist/ (API) and web/dist/ (React UI)
-npm start              # serves API, /mcp, and web UI on http://127.0.0.1:3000
+npm start              # serves API, /mcp, and web UI on http://0.0.0.0:3000
 ```
 
 Demo login: `demo@twiggy.local` / `twiggy123`
@@ -52,7 +52,7 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 
 ## Verification & Scripts
 * `npm run typecheck` — strict TypeScript checks for both backend (`tsconfig.json`) and frontend (`web/tsconfig.json`).
-* `npm test` — runs `31/31` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, and bonus-feature tests (`node:test`).
+* `npm test` — runs `34/34` automated unit, guardrail, isolation, commerce SSE, MCP Streamable HTTP E2E, agent route, `TRUST_PROXY`, seed idempotency, token masking, and bonus-feature tests against in-process PGlite (`node:test`).
 * `npm run build` — compiles backend (`dist/`) and Tailwind React frontend (`web/dist/`).
 * `npm run eval -- --count=25` — executes `evals/run.ts` against `data/intents.json` (requires `GEMINI_API_KEY` in `.env`).
 
@@ -68,12 +68,22 @@ Point Claude Desktop, Cursor, or MCP Inspector at your deployed or local Streama
 * Full execution traces and token usage are saved to gitignored `evals/last-results.json`.
 
 ## Walkthrough Notes
-* **Why `confirmation_id` lives in code:** LLMs are probabilistic and cannot be trusted as the sole checkout lock. `order_previews` persists `confirmation_id`, `user_id`, SHA-256 `cart_hash`, `total`, `requires_high_budget_confirm`, `expires_at` (5 min), and `used_at`. `placeOrder()` verifies all fields atomically inside `BEGIN IMMEDIATE`.
+* **Why `confirmation_id` lives in code:** LLMs are probabilistic and cannot be trusted as the sole checkout lock. `order_previews` persists `confirmation_id`, `user_id`, SHA-256 `cart_hash`, `total`, `requires_high_budget_confirm`, `expires_at` (5 min), and `used_at`. `placeOrder()` locks and verifies all fields atomically with `SELECT ... FOR UPDATE`.
 * **How Genie decides to ask vs. act:** `buildSystemPrompt()` in `src/agent/loop.ts` instructs Genie to ask one concise clarifying question when constraints are ambiguous (e.g., `"something nice"`), and to search/act immediately when diet, spice, cuisine, dish, budget, or ETA cues are present.
 * **Prompt-injection defense:** `sanitizeUntrustedDescription()` strips override clauses across all 8 adversarial restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`), marks `injectionRedacted: true`, and `commerce.ts` enforces every hard guardrail regardless of model output.
 * **Eval failure & fix:** Intent `#1` (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) failed during the live `2026-12-22` run (`7` tool calls, `22.7s`) with zero diet/allergen violations. Added an explicit budget-math rule to `buildSystemPrompt()` in `src/agent/loop.ts` so Genie accounts for the `₹40` delivery fee when targeting a max total budget (`subtotal <= budget - 40`), and updated `evals/run.ts` to log exact failure flags and persist partial results on rate-limit exits.
 
-## Deployment Checklist
-* Deploy as a single Node 24+ service (`npm run build && npm start`) behind HTTPS (Railway, Render, or Fly.io).
-* Set `PORT`, `DB_PATH`, `GEMINI_API_KEY`, and optionally `GEMINI_MODEL` (default `gemini-3.8-flash`) as server environment variables.
+## Deployment Checklist (Google Cloud Run + Neon)
+* Create a Neon PostgreSQL project near your Cloud Run region and copy its pooled (`-pooler`) `DATABASE_URL`.
+* Store `DATABASE_URL` and `GEMINI_API_KEY` in Google Cloud Secret Manager (never bake them into the Docker image).
+* Deploy from source with the included `Dockerfile` (`PORT=8080`, `TRUST_PROXY=1`):
+  ```bash
+  gcloud run deploy twiggy-genie \
+    --source . \
+    --region asia-south1 \
+    --allow-unauthenticated \
+    --set-secrets="DATABASE_URL=twiggy-db-url:latest,GEMINI_API_KEY=twiggy-gemini-key:latest" \
+    --set-env-vars="TRUST_PROXY=1,GEMINI_MODEL=gemini-3.8-flash"
+  ```
+* Startup acquires `pg_advisory_xact_lock` inside a transaction to seed `120` restaurants and `3,000` dishes idempotently on an empty DB.
 * Confirm `GET /api/health` returns `120` restaurants and `3000` dishes, `POST /mcp` rejects unauthenticated requests with `401`, and `POST /api/eval/token` issues isolated Bearer tokens.
