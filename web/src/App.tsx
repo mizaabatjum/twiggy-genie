@@ -1996,9 +1996,9 @@ export default function App() {
         aria-label="Navigation sidebar"
         className={`${
           leftRailOpen ? 'flex' : 'hidden'
-        } xl:flex fixed xl:relative inset-y-0 left-0 z-40 xl:z-auto flex-col w-[min(268px,86vw)] xl:w-[256px] shrink-0 border-r border-zinc-800/70 bg-[#08080b] bg-[radial-gradient(ellipse_110%_24%_at_50%_0%,rgba(16,185,129,0.045),transparent_70%)] min-h-0 shadow-2xl xl:shadow-none`}
+        } xl:flex fixed xl:relative inset-y-0 left-0 z-40 xl:z-auto flex-col w-[min(268px,86vw)] xl:w-[260px] shrink-0 border-r border-zinc-800/70 bg-[#08080b] bg-[radial-gradient(ellipse_110%_24%_at_50%_0%,rgba(16,185,129,0.045),transparent_70%)] min-h-0 shadow-2xl xl:shadow-none`}
       >
-        <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 pt-5 pb-4 flex items-center justify-between gap-2">
           <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
             <span className="text-zinc-100">twiggy</span>
             <span className="bg-gradient-to-r from-emerald-300 to-green-300 bg-clip-text text-transparent ml-1">
@@ -2027,12 +2027,12 @@ export default function App() {
           </button>
         </div>
 
-        <div className="px-3 pb-3 shrink-0">
+        <div className="px-3.5 pb-4 shrink-0">
           <button
             type="button"
             disabled={threadsBusy || streaming}
             onClick={() => void handleCreateThread()}
-            className="w-full h-9 px-3 rounded-lg border border-zinc-800/90 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            className="w-full h-9.5 px-3.5 rounded-xl border border-zinc-800/90 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
           >
             <svg
               viewBox="0 0 24 24"
@@ -2057,8 +2057,8 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-4">
-          <div className="space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-4 space-y-4">
+          <div className="space-y-1.5">
             {(() => {
               const visibleThreads = [...threads].sort((a, b) =>
                 b.updatedAt.localeCompare(a.updatedAt)
@@ -2085,7 +2085,7 @@ export default function App() {
                       const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
                       setThreadContextMenu({ thread: t, x, y });
                     }}
-                    className={`group rounded-xl px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
+                    className={`group rounded-xl px-3 py-2.5 flex items-center gap-2 transition-colors ${
                       isActive
                         ? 'bg-zinc-800/80 text-zinc-50'
                         : 'hover:bg-zinc-900/80 text-zinc-300'
@@ -2151,7 +2151,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <div ref={accountMenuRef} className="relative">
             <button
               type="button"
@@ -2329,7 +2329,7 @@ export default function App() {
 
       <div className="flex-1 min-w-0 min-h-0 flex relative overflow-hidden">
         <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
-          <div className="xl:hidden absolute top-3 left-3 sm:left-4 z-10 flex items-center gap-2">
+          <div className="xl:hidden absolute top-4 left-4 z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setLeftRailOpen((v) => !v)}
@@ -2354,7 +2354,7 @@ export default function App() {
             </button>
           </div>
 
-          <div className="absolute top-3 right-3 sm:right-4 z-10 flex items-center gap-2">
+          <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
@@ -2399,14 +2399,14 @@ export default function App() {
                 <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-transparent">
                   What would you like to eat?
                 </h2>
-                <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-[620px]">
+                <div className="relative mt-7 flex flex-wrap justify-center gap-2.5 max-w-[660px]">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item.title}
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="group tg-rim h-8.5 pl-3 pr-3.5 rounded-full border border-zinc-800/90 bg-gradient-to-b from-[#111117] to-[#0b0b10] hover:border-emerald-500/45 hover:from-emerald-950/35 hover:to-[#0c0c12] hover:-translate-y-px hover:shadow-md hover:shadow-emerald-950/30 text-xs text-zinc-300 hover:text-zinc-50 inline-flex items-center gap-1.5 transition-all duration-150 cursor-pointer disabled:opacity-50"
+                      className="group tg-rim h-9 pl-3.5 pr-4 rounded-full border border-zinc-800/90 bg-gradient-to-b from-[#111117] to-[#0b0b10] hover:border-emerald-500/45 hover:from-emerald-950/35 hover:to-[#0c0c12] hover:-translate-y-px hover:shadow-md hover:shadow-emerald-950/30 text-[12.5px] text-zinc-300 hover:text-zinc-50 inline-flex items-center gap-2 transition-all duration-150 cursor-pointer disabled:opacity-50"
                     >
                       <QuickPromptIcon kind={item.icon} />
                       <span>{item.title}</span>
@@ -2415,7 +2415,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="max-w-[760px] mx-auto space-y-7 pb-6">
+              <div className="max-w-[740px] mx-auto space-y-8 pt-4 pb-8">
                 {messages.map((m, msgIndex) =>
                   m.role === 'user' ? (
                     <div key={m.id} className="flex justify-end">
@@ -2553,7 +2553,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="relative shrink-0 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
+          <div className="relative shrink-0 px-4 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 bg-gradient-to-t from-[#050507] via-[#050507] to-transparent">
             {messages.length > 0 && !isNearBottom && (
               <div className="flex justify-center -mt-10 mb-2 pointer-events-none">
                 <button
@@ -2584,7 +2584,7 @@ export default function App() {
                 if (voiceMode) exitVoiceMode();
                 void sendMessage(input);
               }}
-              className={`tg-rim max-w-[760px] mx-auto flex items-center gap-2 rounded-full border pl-4 pr-1.5 py-1.5 transition-all duration-200 ${
+              className={`tg-rim max-w-[740px] mx-auto flex items-center gap-2 rounded-full border pl-4.5 pr-1.5 py-1.5 transition-all duration-200 ${
                 voiceMode
                   ? 'border-emerald-400/75 bg-emerald-950/20 ring-2 ring-emerald-500/20'
                   : 'border-zinc-800/90 bg-[#0d0d12]/95 backdrop-blur focus-within:border-emerald-500/65 focus-within:ring-2 focus-within:ring-emerald-500/18'
