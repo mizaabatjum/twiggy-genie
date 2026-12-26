@@ -541,6 +541,7 @@ export default function App() {
   const [contextCue, setContextCue] = useState<SuggestionContextView | null>(null);
   const [groupOrders, setGroupOrders] = useState<GroupOrderView[]>([]);
   const [groupOrderModalOpen, setGroupOrderModalOpen] = useState(false);
+  const [ordersModalOpen, setOrdersModalOpen] = useState(false);
   const [groupOrderError, setGroupOrderError] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -759,6 +760,7 @@ export default function App() {
       !accountModalOpen &&
       !preferencesModalOpen &&
       !groupOrderModalOpen &&
+      !ordersModalOpen &&
       !threadsMenuOpen &&
       !leftRailOpen &&
       !railOpen
@@ -772,6 +774,7 @@ export default function App() {
         setAccountModalOpen(false);
         setPreferencesModalOpen(false);
         setGroupOrderModalOpen(false);
+        setOrdersModalOpen(false);
         setThreadsMenuOpen(false);
         setLeftRailOpen(false);
         setRailOpen(false);
@@ -785,6 +788,7 @@ export default function App() {
     accountModalOpen,
     preferencesModalOpen,
     groupOrderModalOpen,
+    ordersModalOpen,
     threadsMenuOpen,
     leftRailOpen,
     railOpen
@@ -951,6 +955,7 @@ export default function App() {
       }
       setAccountModalOpen(false);
       setGroupOrderModalOpen(false);
+      setOrdersModalOpen(false);
       setGroupOrderError('');
       exitVoiceMode();
       localStorage.removeItem('twiggy_token');
@@ -982,6 +987,7 @@ export default function App() {
     setAccountModalOpen(false);
     setPreferencesModalOpen(false);
     setGroupOrderModalOpen(false);
+    setOrdersModalOpen(false);
     setGroupOrderError('');
     setThreadsMenuOpen(false);
     setThreadsError('');
@@ -1991,83 +1997,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="shrink-0 p-3 space-y-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-emerald-300">Orders</span>
-              <span className="text-[10px] font-medium text-emerald-400/80 tabular-nums">
-                {orders.length}
-              </span>
-            </div>
-
-            {orders.length === 0 ? (
-              <div className="py-1.5 text-[11px] text-emerald-200/55">
-                No orders yet.
-              </div>
-            ) : (
-              <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
-                {orders.map((order) => {
-                  const idx = LIFECYCLE.indexOf(order.status);
-                  const cancelled = order.status === 'CANCELLED';
-                  const canCancel = !cancelled && idx >= 0 && idx < 3;
-                  return (
-                    <div
-                      key={order.id}
-                      className="rounded-xl bg-[#070b09]/85 border border-emerald-500/15 p-2.5 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-medium text-zinc-100 truncate">
-                          {order.restaurantName}
-                        </span>
-                        <span className="tabular-nums text-emerald-300 shrink-0">
-                          ₹{order.total}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[10px] text-zinc-400">
-                        {order.id} · {order.status}
-                      </div>
-                      <div className="flex gap-1">
-                        {LIFECYCLE.map((step, i) => (
-                          <div
-                            key={step}
-                            title={step}
-                            className={`h-1 flex-1 rounded-full ${
-                              cancelled
-                                ? 'bg-red-500/70'
-                                : i <= idx
-                                  ? 'bg-emerald-400'
-                                  : 'bg-emerald-950'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      {canCancel && (
-                        <div className="pt-0.5 flex items-center gap-3">
-                          {order.items && order.items.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => void editOrderInCart(order)}
-                              className="text-[11px] text-emerald-300 hover:text-emerald-200 cursor-pointer"
-                            >
-                              Edit in cart
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void cancelOrderById(order.id)}
-                            className="text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
+        <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div ref={accountMenuRef} className="relative">
             <button
               type="button"
@@ -2121,6 +2051,41 @@ export default function App() {
                     {user.email}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setLeftRailOpen(false);
+                    setOrdersModalOpen(true);
+                  }}
+                  className="w-full h-9 px-3 rounded-xl text-left text-xs text-zinc-200 hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-3.5 w-3.5 text-zinc-400"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                      <rect width="6" height="4" x="9" y="3" rx="1" />
+                      <path d="M9 12h6" />
+                      <path d="M9 16h4" />
+                    </svg>
+                    <span>Orders</span>
+                  </span>
+                  {orders.length > 0 && (
+                    <span className="text-[10px] font-semibold tabular-nums text-emerald-400">
+                      {orders.length}
+                    </span>
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -2834,6 +2799,106 @@ export default function App() {
               </div>
             </aside>
       </div>
+
+      {ordersModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setOrdersModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Orders"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-50">Orders</h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Track live status, edit early orders in cart, or cancel.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrdersModalOpen(false)}
+                aria-label="Close Orders"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center text-base leading-none cursor-pointer shrink-0"
+              >
+                ×
+              </button>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="rounded-xl bg-[#07070b] py-8 text-center text-xs text-zinc-500">
+                No orders yet.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {orders.map((order) => {
+                  const idx = LIFECYCLE.indexOf(order.status);
+                  const cancelled = order.status === 'CANCELLED';
+                  const canCancel = !cancelled && idx >= 0 && idx < 3;
+                  return (
+                    <div key={order.id} className="rounded-xl bg-[#07070b] p-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-zinc-100 truncate">
+                          {order.restaurantName}
+                        </span>
+                        <span className="tabular-nums text-emerald-400 shrink-0">
+                          ₹{order.total}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-500">
+                        {order.id} · {order.status}
+                      </div>
+                      <div className="flex gap-1 pt-0.5">
+                        {LIFECYCLE.map((step, i) => (
+                          <div
+                            key={step}
+                            title={step}
+                            className={`h-1.5 flex-1 rounded-full ${
+                              cancelled
+                                ? 'bg-red-500/70'
+                                : i <= idx
+                                  ? 'bg-emerald-500'
+                                  : 'bg-zinc-800'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      {canCancel && (
+                        <div className="pt-1 flex items-center gap-3">
+                          {order.items && order.items.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrdersModalOpen(false);
+                                setRailOpen(true);
+                                void editOrderInCart(order);
+                              }}
+                              className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                            >
+                              Edit in cart
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void cancelOrderById(order.id)}
+                            className="text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {groupOrderModalOpen && (
         <div
