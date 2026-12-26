@@ -455,7 +455,12 @@ function QuickPromptIcon({ kind }: { kind: (typeof QUICK_PROMPTS)[number]['icon'
   }
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden="true">
-      <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+      <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5" />
+      <path d="M8.5 8.5v.01" />
+      <path d="M16 15.5v.01" />
+      <path d="M12 12v.01" />
+      <path d="M11 17v.01" />
+      <path d="M7 14v.01" />
     </svg>
   );
 }
@@ -2032,7 +2037,7 @@ export default function App() {
             type="button"
             disabled={threadsBusy || streaming}
             onClick={() => void handleCreateThread()}
-            className="w-full h-9.5 px-3.5 rounded-xl border border-zinc-800/90 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            className="w-full h-10 px-3.5 rounded-xl border border-zinc-800/90 bg-[#0d0d13] hover:bg-zinc-900 hover:border-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
           >
             <svg
               viewBox="0 0 24 24"
@@ -2360,7 +2365,7 @@ export default function App() {
               onClick={() => setRailOpen((v) => !v)}
               aria-expanded={railOpen}
               aria-label={railOpen ? 'Close cart' : 'Open cart'}
-              className="h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
+              className="h-10 sm:h-9 px-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-xs font-semibold text-zinc-950 shadow-sm shadow-emerald-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -2406,7 +2411,7 @@ export default function App() {
                       type="button"
                       disabled={streaming}
                       onClick={() => void sendMessage(item.title)}
-                      className="group tg-rim h-9 pl-3.5 pr-4 rounded-full border border-zinc-800/90 bg-gradient-to-b from-[#111117] to-[#0b0b10] hover:border-emerald-500/45 hover:from-emerald-950/35 hover:to-[#0c0c12] hover:-translate-y-px hover:shadow-md hover:shadow-emerald-950/30 text-[12.5px] text-zinc-300 hover:text-zinc-50 inline-flex items-center gap-2 transition-all duration-150 cursor-pointer disabled:opacity-50"
+                      className="group tg-rim h-9 pl-3.5 pr-4 rounded-full border border-zinc-800/90 bg-gradient-to-b from-[#111117] to-[#0b0b10] hover:border-emerald-500/45 hover:from-emerald-950/35 hover:to-[#0c0c12] hover:shadow-md hover:shadow-emerald-950/30 text-xs text-zinc-300 hover:text-zinc-50 inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer disabled:opacity-50"
                     >
                       <QuickPromptIcon kind={item.icon} />
                       <span>{item.title}</span>
@@ -2536,7 +2541,7 @@ export default function App() {
                                       key={chip}
                                       type="button"
                                       onClick={() => void sendMessage(chip)}
-                                      className="tg-rim h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 hover:-translate-y-px text-[11px] text-zinc-300 hover:text-zinc-100 transition-all duration-150 cursor-pointer"
+                                      className="tg-rim h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors duration-150 cursor-pointer"
                                     >
                                       {chip}
                                     </button>
@@ -2584,7 +2589,7 @@ export default function App() {
                 if (voiceMode) exitVoiceMode();
                 void sendMessage(input);
               }}
-              className={`tg-rim max-w-[740px] mx-auto flex items-center gap-2 rounded-full border pl-4.5 pr-1.5 py-1.5 transition-all duration-200 ${
+              className={`tg-rim max-w-[740px] mx-auto flex items-center gap-2 rounded-full border pl-4 pr-1.5 py-1.5 transition-all duration-200 ${
                 voiceMode
                   ? 'border-emerald-400/75 bg-emerald-950/20 ring-2 ring-emerald-500/20'
                   : 'border-zinc-800/90 bg-[#0d0d12]/95 backdrop-blur focus-within:border-emerald-500/65 focus-within:ring-2 focus-within:ring-emerald-500/18'
@@ -2965,7 +2970,7 @@ export default function App() {
           role="menu"
           style={{ left: threadContextMenu.x, top: threadContextMenu.y }}
           onClick={(e) => e.stopPropagation()}
-          className="tg-rim fixed z-[60] w-36 rounded-xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/80 p-1 space-y-0.5"
+          className="tg-rim fixed z-50 w-36 rounded-xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/80 p-1 space-y-0.5"
         >
           <button
             type="button"
@@ -3039,9 +3044,12 @@ export default function App() {
                 type="button"
                 onClick={() => setOrdersModalOpen(false)}
                 aria-label="Close Orders"
-                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center text-base leading-none cursor-pointer shrink-0"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
               >
-                ×
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
 
@@ -3139,9 +3147,12 @@ export default function App() {
                 type="button"
                 onClick={() => setGroupOrderModalOpen(false)}
                 aria-label="Close Group Order"
-                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center text-base leading-none cursor-pointer shrink-0"
+                className="h-9 w-9 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 flex items-center justify-center cursor-pointer shrink-0"
               >
-                ×
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
 
@@ -3264,7 +3275,10 @@ export default function App() {
                 aria-label="Close preferences"
                 className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
-                ×
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
 
