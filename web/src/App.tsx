@@ -353,7 +353,7 @@ function MarkdownMessage({ content }: { content: string }) {
       ) : (
         <li key={idx} className="flex items-baseline gap-2.5 leading-6 text-zinc-200">
           <span aria-hidden="true" className="text-zinc-500 select-none shrink-0">
-            –
+            •
           </span>
           <span className="min-w-0 flex-1">{renderInlineMarkdown(item.text)}</span>
         </li>
