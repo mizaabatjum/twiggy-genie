@@ -3070,64 +3070,107 @@ export default function App() {
 
             <div className="space-y-2">
               <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">City</label>
-                <select
-                  value={profileCity}
-                  onChange={(e) => setProfileCity(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                >
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <label htmlFor="pref-city" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                  City
+                </label>
+                <div className="relative">
+                  <select
+                    id="pref-city"
+                    value={profileCity}
+                    onChange={(e) => setProfileCity(e.target.value)}
+                    className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-9 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">Diet</label>
-                <select
-                  value={profileDiet}
-                  onChange={(e) => setProfileDiet(e.target.value as Diet)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none"
-                >
-                  {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
-                    <option key={d} value={d}>
-                      {DIET_LABELS[d]}
-                    </option>
-                  ))}
-                </select>
+                <label htmlFor="pref-diet" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                  Diet
+                </label>
+                <div className="relative">
+                  <select
+                    id="pref-diet"
+                    value={profileDiet}
+                    onChange={(e) => setProfileDiet(e.target.value as Diet)}
+                    className="w-full h-9 appearance-none rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-9 text-xs text-zinc-100 focus:border-emerald-500/70 focus:outline-none cursor-pointer"
+                  >
+                    {(Object.keys(DIET_LABELS) as Diet[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DIET_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">Delivery address</label>
+                <label htmlFor="pref-address" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                  Delivery address
+                </label>
                 <input
+                  id="pref-address"
                   value={profileAddress}
                   onChange={(e) => setProfileAddress(e.target.value)}
                   required
                   placeholder="Street, area, landmark"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">Allergens</label>
+                <label htmlFor="pref-allergens" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                  Allergens
+                </label>
                 <input
+                  id="pref-allergens"
                   value={profileAllergens}
                   onChange={(e) => setProfileAllergens(e.target.value)}
                   placeholder="peanut, egg, dairy"
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">Default budget (₹)</label>
+                <label htmlFor="pref-budget" className="block pl-0.5 text-[11px] font-medium text-zinc-400">
+                  Default budget (₹)
+                </label>
                 <input
+                  id="pref-budget"
                   type="number"
                   min="1"
                   value={profileBudget}
                   onChange={(e) => setProfileBudget(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-xs text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
+                  className="w-full h-9 rounded-xl border border-zinc-800 bg-[#050507] pl-3 pr-3 text-xs text-zinc-100 tabular-nums focus:border-emerald-500/70 focus:outline-none"
                 />
               </div>
             </div>
