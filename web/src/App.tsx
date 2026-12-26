@@ -227,6 +227,27 @@ function canShowAddToCart(m: ChatMessage): boolean {
   return !finalizedOrder;
 }
 
+function getFollowUpSuggestions(
+  msg: ChatMessage,
+  hasCartItems: boolean,
+  hasActiveOrder: boolean
+): string[] {
+  const succeeded = (tool: string) => msg.traces.some((t) => t.tool === tool && !t.isError);
+  if (succeeded('place_order')) {
+    return ['Track my order', 'Cancel my order', 'Show desserts nearby'];
+  }
+  if (hasCartItems && !succeeded('place_order')) {
+    return ['Preview my order', 'Add a drink or side', 'Keep it under ₹300'];
+  }
+  if (hasActiveOrder && succeeded('track_order')) {
+    return ['Order something sweet', 'Show fast options nearby'];
+  }
+  if ((msg.suggestedDishes && msg.suggestedDishes.length > 0) || succeeded('get_menu')) {
+    return ['Make it spicier', 'Keep total under ₹300', 'Check fastest delivery'];
+  }
+  return ['Spicy under ₹300', 'Best rated nearby', 'Quick lunch options'];
+}
+
 function formatMessageTimestamp(iso?: string): string {
   if (!iso) return '';
   const date = new Date(iso);
@@ -2345,7 +2366,7 @@ export default function App() {
               </div>
             ) : (
               <div className="max-w-[760px] mx-auto space-y-7 pb-6">
-                {messages.map((m) =>
+                {messages.map((m, msgIndex) =>
                   m.role === 'user' ? (
                     <div key={m.id} className="flex justify-end">
                       <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-emerald-950/75 via-emerald-950/45 to-zinc-900/95 border border-emerald-500/30 px-4 py-2.5 text-sm leading-relaxed text-zinc-50 whitespace-pre-wrap shadow-sm shadow-emerald-950/40">
@@ -2434,6 +2455,27 @@ export default function App() {
                                 )}
                               </div>
                             )}
+
+                            {!streaming &&
+                              msgIndex === messages.length - 1 &&
+                              Boolean(m.content) && (
+                                <div className="pt-1 flex flex-wrap gap-1.5">
+                                  {getFollowUpSuggestions(
+                                    m,
+                                    (cart?.itemCount ?? 0) > 0,
+                                    Boolean(activeOrderId)
+                                  ).map((chip) => (
+                                    <button
+                                      key={chip}
+                                      type="button"
+                                      onClick={() => void sendMessage(chip)}
+                                      className="h-7 px-3 rounded-full border border-zinc-800/80 bg-[#0d0d13] hover:border-zinc-700 hover:bg-zinc-900 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+                                    >
+                                      {chip}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                           </div>
                         )}
                     </div>
