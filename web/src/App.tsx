@@ -1790,7 +1790,7 @@ export default function App() {
       });
       const data = (await res.json()) as { user?: User; error?: string };
       if (!res.ok || !data.user) {
-        setProfileError(data.error || 'Could not save preferences.');
+        setProfileError(data.error || 'Could not save profile.');
         return;
       }
       setUser(data.user);
@@ -1799,7 +1799,7 @@ export default function App() {
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 2000);
     } catch {
-      setProfileError('Could not reach server to save preferences.');
+      setProfileError('Could not reach server to save profile.');
     }
   };
 
@@ -2413,7 +2413,7 @@ export default function App() {
                     <line x1="4" y1="18" x2="20" y2="18" />
                     <circle cx="11" cy="18" r="2" fill="#0d0d13" />
                   </svg>
-                  <span>Preferences</span>
+                  <span>Profile</span>
                 </button>
 
                 <button
@@ -3516,17 +3516,17 @@ export default function App() {
           <form
             role="dialog"
             aria-modal="true"
-            aria-label="Preferences"
+            aria-label="Profile"
             onSubmit={saveProfile}
             onClick={(e) => e.stopPropagation()}
             className="tg-rim tg-modal-in w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-zinc-700/80 bg-[#0d0d13] shadow-2xl shadow-black/70 p-4 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-zinc-50">Preferences</h3>
+              <h3 className="text-sm font-semibold text-zinc-50">Profile</h3>
               <button
                 type="button"
                 onClick={() => dispatchOverlay({ type: 'CLOSE_MODAL', kind: 'preferences' })}
-                aria-label="Close preferences"
+                aria-label="Close profile"
                 className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer flex items-center justify-center"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
@@ -3543,7 +3543,7 @@ export default function App() {
             )}
             {profileSaved && (
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3 py-1.5 text-xs text-emerald-300">
-                Preferences saved.
+                Profile saved.
               </div>
             )}
 
@@ -3653,7 +3653,7 @@ export default function App() {
                 type="submit"
                 className="flex-1 h-9 rounded-full bg-gradient-to-r from-emerald-500 to-green-400 hover:from-emerald-400 hover:to-green-300 text-zinc-950 font-semibold text-xs transition-colors cursor-pointer"
               >
-                Save preferences
+                Save profile
               </button>
               <button
                 type="button"
@@ -3896,7 +3896,7 @@ export default function App() {
               <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-4">
                 <div className="rounded-2xl bg-[#07070b] p-4 space-y-4">
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    Change the email address used to sign in. Your profile, cart, orders, and preferences stay intact.
+                    Change the email address used to sign in. Your profile, cart, and orders stay intact.
                   </p>
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-zinc-300">New email</label>
