@@ -2234,15 +2234,15 @@ export default function App() {
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-14 pb-5 sm:py-6 bg-[radial-gradient(ellipse_65%_42%_at_50%_0%,rgba(16,185,129,0.08),transparent_70%)]"
           >
             {messages.length === 0 ? (
               <div className="relative max-w-[680px] mx-auto min-h-full flex flex-col items-center justify-center text-center py-6">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[260px] w-[420px] rounded-full bg-emerald-500/[0.06] blur-[110px]"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[280px] w-[460px] rounded-full bg-gradient-to-tr from-emerald-500/[0.08] via-green-400/[0.05] to-transparent blur-[110px]"
                 />
-                <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-zinc-50">
+                <h2 className="relative text-2xl sm:text-3xl font-semibold tracking-[-0.03em] bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-transparent">
                   What would you like to eat?
                 </h2>
                 <div className="relative mt-6 flex flex-wrap justify-center gap-2 max-w-xl">
