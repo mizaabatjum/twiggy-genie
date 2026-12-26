@@ -2020,7 +2020,7 @@ export default function App() {
                   <circle cx="12" cy="8" r="4" />
                   <path d="M20 21a8 8 0 0 0-16 0" />
                 </svg>
-                <span className="truncate">{user.name || 'Account'}</span>
+                <span className="truncate">Account</span>
               </span>
               <svg
                 viewBox="0 0 24 24"
