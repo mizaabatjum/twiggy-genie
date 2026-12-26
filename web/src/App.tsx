@@ -1995,6 +1995,7 @@ export default function App() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 type="password"
+                autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                 required
                 className="w-full h-10 rounded-xl border border-zinc-800 bg-[#050507] px-3 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
@@ -2222,7 +2223,7 @@ export default function App() {
                         onChange={(e) => setRenamingTitle(e.target.value)}
                         onBlur={() => void commitRenameThread(t)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                             e.preventDefault();
                             void commitRenameThread(t);
                           } else if (e.key === 'Escape') {
@@ -3930,6 +3931,7 @@ export default function App() {
                     </label>
                     <input
                       type="password"
+                      autoComplete="current-password"
                       required
                       value={accountCurrentPassword}
                       onChange={(e) => setAccountCurrentPassword(e.target.value)}
@@ -3971,6 +3973,7 @@ export default function App() {
                     </label>
                     <input
                       type="password"
+                      autoComplete="current-password"
                       required
                       value={accountCurrentPassword}
                       onChange={(e) => setAccountCurrentPassword(e.target.value)}
@@ -3981,6 +3984,7 @@ export default function App() {
                     <label className="block text-xs font-medium text-zinc-300">New password</label>
                     <input
                       type="password"
+                      autoComplete="new-password"
                       required
                       minLength={6}
                       value={accountNewPassword}
@@ -4043,6 +4047,7 @@ export default function App() {
                     </label>
                     <input
                       type="password"
+                      autoComplete="current-password"
                       required
                       value={accountCurrentPassword}
                       onChange={(e) => setAccountCurrentPassword(e.target.value)}
