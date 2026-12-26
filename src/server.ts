@@ -9,7 +9,18 @@ import { handleAuthRequest, readJsonBody, sendJson } from './auth/routes.js';
 import { handleCommerceRequest } from './routes/commerce.js';
 import { handleBonusRequest } from './routes/group-orders.js';
 import { handleMcpHttpRequest } from './mcp/server.js';
-import { clearChatHistory, getChatHistory, resolveLlmConfig, runGenieAgent } from './agent/loop.js';
+import {
+  clearChatHistory,
+  createChatThread,
+  deleteChatThread,
+  getChatHistory,
+  listChatThreads,
+  resolveLlmConfig,
+  runGenieAgent,
+  ThreadError,
+  updateChatThread,
+  type ChatThreadStatus
+} from './agent/loop.js';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -204,12 +215,72 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
         return;
       }
 
+      if (method === 'GET' && url.pathname === '/api/chat/threads') {
+        try {
+          const { user } = await requireUser(db, req.headers.authorization);
+          sendJson(res, 200, { threads: await listChatThreads(db, user.id) });
+        } catch (err) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
+            sendJson(res, err.status, { error: err.message, code: err.code });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/chat/threads') {
+        try {
+          const { user } = await requireUser(db, req.headers.authorization);
+          const body = await readJsonBody(req);
+          const title = typeof body.title === 'string' ? body.title : undefined;
+          const thread = await createChatThread(db, user.id, title);
+          sendJson(res, 201, { thread });
+        } catch (err) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
+            sendJson(res, err.status, { error: err.message, code: err.code });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+
+      const threadMatch = /^\/api\/chat\/threads\/([^/]+)$/.exec(url.pathname);
+      if (threadMatch && (method === 'PATCH' || method === 'DELETE')) {
+        try {
+          const { user } = await requireUser(db, req.headers.authorization);
+          const threadId = decodeURIComponent(threadMatch[1]!);
+          if (method === 'PATCH') {
+            const body = await readJsonBody(req);
+            const title = typeof body.title === 'string' ? body.title : undefined;
+            const status: ChatThreadStatus | undefined =
+              body.status === 'archived' || body.status === 'active'
+                ? body.status
+                : undefined;
+            const thread = await updateChatThread(db, user.id, threadId, { title, status });
+            sendJson(res, 200, { thread });
+          } else {
+            await deleteChatThread(db, user.id, threadId);
+            sendJson(res, 200, { ok: true });
+          }
+        } catch (err) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
+            sendJson(res, err.status, { error: err.message, code: err.code });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+
       if (method === 'GET' && url.pathname === '/api/chat/history') {
         try {
           const { user } = await requireUser(db, req.headers.authorization);
-          sendJson(res, 200, { messages: await getChatHistory(db, user.id) });
+          const threadId = url.searchParams.get('threadId');
+          sendJson(res, 200, { messages: await getChatHistory(db, user.id, 40, threadId) });
         } catch (err) {
-          if (err instanceof AuthError) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
             sendJson(res, err.status, { error: err.message, code: err.code });
             return;
           }
@@ -221,10 +292,11 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
       if (method === 'DELETE' && url.pathname === '/api/chat/history') {
         try {
           const { user } = await requireUser(db, req.headers.authorization);
-          await clearChatHistory(db, user.id);
+          const threadId = url.searchParams.get('threadId');
+          await clearChatHistory(db, user.id, threadId);
           sendJson(res, 200, { ok: true });
         } catch (err) {
-          if (err instanceof AuthError) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
             sendJson(res, err.status, { error: err.message, code: err.code });
             return;
           }
@@ -238,6 +310,10 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
           const { user, token } = await requireUser(db, req.headers.authorization);
           const body = await readJsonBody(req);
           const message = typeof body.message === 'string' ? body.message.trim() : '';
+          const requestedThreadId =
+            typeof body.threadId === 'string' && body.threadId.trim()
+              ? body.threadId.trim()
+              : null;
           if (!message) {
             sendJson(res, 400, { error: 'message is required', code: 'INVALID_MESSAGE' });
             return;
@@ -274,6 +350,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
               bearerToken: token,
               mcpUrl,
               message,
+              threadId: requestedThreadId,
               callbacks: {
                 onDelta: (text) => emit('token', { text }),
                 onTrace: (trace) => emit('trace', trace)
@@ -281,6 +358,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             });
             emit('done', {
               reply: result.reply,
+              threadId: result.threadId,
               traces: result.traces,
               suggestedDishes: result.suggestedDishes,
               model: result.model,
@@ -296,7 +374,7 @@ export async function createTwiggyServer(customDb?: DbClient): Promise<http.Serv
             if (!res.writableEnded) res.end();
           }
         } catch (err) {
-          if (err instanceof AuthError) {
+          if (err instanceof AuthError || err instanceof ThreadError) {
             sendJson(res, err.status, { error: err.message, code: err.code });
             return;
           }

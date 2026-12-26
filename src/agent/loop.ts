@@ -44,8 +44,31 @@ export function resolveFallbackLlmConfig(_primary: ResolvedLlmConfig): ResolvedL
   return null;
 }
 
+export type ChatThreadStatus = 'active' | 'archived';
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  status: ChatThreadStatus;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export class ThreadError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export interface ChatHistoryEntry {
   id: string;
+  threadId: string | null;
   role: 'user' | 'assistant';
   content: string;
   traces: ToolTraceEvent[];
@@ -71,6 +94,7 @@ export interface SuggestedDish {
 
 export interface AgentRunResult {
   reply: string;
+  threadId: string | null;
   traces: ToolTraceEvent[];
   suggestedDishes: SuggestedDish[];
   model: string;
@@ -133,25 +157,272 @@ export function estimateLlmCostUsd(
 }
 
 
+const DEFAULT_THREAD_TITLE = 'New thread';
+
+export function deriveThreadTitle(message: string): string {
+  const cleaned = message.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return DEFAULT_THREAD_TITLE;
+  return cleaned.length > 48 ? `${cleaned.slice(0, 45).trim()}...` : cleaned;
+}
+
+async function migrateOrphanChatMessages(db: DbClient, userId: string): Promise<string | null> {
+  const orphans = await db.query<{
+    count: number;
+    first_at: string;
+    last_at: string;
+  }>(
+    `SELECT COUNT(*)::int AS count, MIN(created_at) AS first_at, MAX(created_at) AS last_at
+     FROM chat_history
+     WHERE user_id = $1 AND thread_id IS NULL`,
+    [userId]
+  );
+  const count = Number(orphans[0]?.count ?? 0);
+  if (count === 0) return null;
+
+  const firstUserMsg = await db.query<{ content: string }>(
+    `SELECT content FROM chat_history
+     WHERE user_id = $1 AND thread_id IS NULL AND role = 'user'
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [userId]
+  );
+  const title = firstUserMsg[0]?.content
+    ? deriveThreadTitle(firstUserMsg[0].content)
+    : 'Previous chat';
+  const threadId = `thr_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const now = new Date().toISOString();
+  const createdAt = orphans[0]?.first_at ?? now;
+  const updatedAt = orphans[0]?.last_at ?? now;
+
+  await db.execute(
+    `INSERT INTO chat_threads (id, user_id, title, status, created_at, updated_at)
+     VALUES ($1, $2, $3, 'active', $4, $5)`,
+    [threadId, userId, title, createdAt, updatedAt]
+  );
+  await db.execute(
+    `UPDATE chat_history SET thread_id = $1
+     WHERE user_id = $2 AND thread_id IS NULL`,
+    [threadId, userId]
+  );
+  return threadId;
+}
+
+export async function listChatThreads(
+  db: DbClient,
+  userId: string
+): Promise<ChatThread[]> {
+  await migrateOrphanChatMessages(db, userId);
+
+  const rows = await db.query<{
+    id: string;
+    title: string;
+    status: ChatThreadStatus;
+    message_count: number;
+    created_at: string;
+    updated_at: string;
+  }>(
+    `SELECT
+       t.id,
+       t.title,
+       t.status,
+       COUNT(m.id)::int AS message_count,
+       t.created_at,
+       t.updated_at
+     FROM chat_threads t
+     LEFT JOIN chat_history m ON m.thread_id = t.id AND m.user_id = t.user_id
+     WHERE t.user_id = $1
+     GROUP BY t.id, t.title, t.status, t.created_at, t.updated_at
+     ORDER BY t.updated_at DESC`,
+    [userId]
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    status: row.status === 'archived' ? 'archived' : 'active',
+    messageCount: Number(row.message_count ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }));
+}
+
+export async function createChatThread(
+  db: DbClient,
+  userId: string,
+  title?: string
+): Promise<ChatThread> {
+  const id = `thr_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const now = new Date().toISOString();
+  const safeTitle = title?.trim() ? deriveThreadTitle(title) : DEFAULT_THREAD_TITLE;
+  await db.execute(
+    `INSERT INTO chat_threads (id, user_id, title, status, created_at, updated_at)
+     VALUES ($1, $2, $3, 'active', $4, $5)`,
+    [id, userId, safeTitle, now, now]
+  );
+  return {
+    id,
+    title: safeTitle,
+    status: 'active',
+    messageCount: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+export async function updateChatThread(
+  db: DbClient,
+  userId: string,
+  threadId: string,
+  updates: { title?: string; status?: ChatThreadStatus }
+): Promise<ChatThread> {
+  const existing = await db.query<{
+    id: string;
+    title: string;
+    status: ChatThreadStatus;
+    created_at: string;
+    updated_at: string;
+  }>(
+    `SELECT id, title, status, created_at, updated_at
+     FROM chat_threads
+     WHERE id = $1 AND user_id = $2`,
+    [threadId, userId]
+  );
+  if (existing.length === 0) {
+    throw new ThreadError(404, 'THREAD_NOT_FOUND', 'Thread not found.');
+  }
+
+  const current = existing[0]!;
+  const nextTitle =
+    updates.title !== undefined && updates.title.trim()
+      ? deriveThreadTitle(updates.title)
+      : current.title;
+  const nextStatus: ChatThreadStatus =
+    updates.status === 'archived' || updates.status === 'active'
+      ? updates.status
+      : current.status;
+  const updatedAt = new Date().toISOString();
+
+  await db.execute(
+    `UPDATE chat_threads
+     SET title = $1, status = $2, updated_at = $3
+     WHERE id = $4 AND user_id = $5`,
+    [nextTitle, nextStatus, updatedAt, threadId, userId]
+  );
+
+  const countRows = await db.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count FROM chat_history WHERE thread_id = $1 AND user_id = $2`,
+    [threadId, userId]
+  );
+
+  return {
+    id: current.id,
+    title: nextTitle,
+    status: nextStatus,
+    messageCount: Number(countRows[0]?.count ?? 0),
+    createdAt: current.created_at,
+    updatedAt
+  };
+}
+
+export async function deleteChatThread(
+  db: DbClient,
+  userId: string,
+  threadId: string
+): Promise<void> {
+  const existing = await db.query<{ id: string }>(
+    `SELECT id FROM chat_threads WHERE id = $1 AND user_id = $2`,
+    [threadId, userId]
+  );
+  if (existing.length === 0) {
+    throw new ThreadError(404, 'THREAD_NOT_FOUND', 'Thread not found.');
+  }
+  await db.execute(`DELETE FROM chat_threads WHERE id = $1 AND user_id = $2`, [threadId, userId]);
+}
+
+async function resolveOrCreateThreadId(
+  db: DbClient,
+  userId: string,
+  requestedThreadId?: string | null
+): Promise<string> {
+  if (requestedThreadId && requestedThreadId.trim()) {
+    const cleanId = requestedThreadId.trim();
+    const existing = await db.query<{ id: string }>(
+      `SELECT id FROM chat_threads WHERE id = $1 AND user_id = $2`,
+      [cleanId, userId]
+    );
+    if (existing.length === 0) {
+      throw new ThreadError(404, 'THREAD_NOT_FOUND', 'Thread not found.');
+    }
+    return cleanId;
+  }
+
+  await migrateOrphanChatMessages(db, userId);
+
+  const latest = await db.query<{ id: string }>(
+    `SELECT id FROM chat_threads
+     WHERE user_id = $1 AND status = 'active'
+     ORDER BY updated_at DESC
+     LIMIT 1`,
+    [userId]
+  );
+  if (latest[0]?.id) return latest[0].id;
+
+  const created = await createChatThread(db, userId);
+  return created.id;
+}
+
 export async function getChatHistory(
   db: DbClient,
   userId: string,
-  limit = 40
+  limit = 40,
+  threadId?: string | null
 ): Promise<ChatHistoryEntry[]> {
-  const rows = await db.query<{
-    id: string;
-    role: 'user' | 'assistant';
-    content: string;
-    traces_json: string;
-    created_at: string;
-  }>(
-    `SELECT id, role, content, traces_json, created_at
-     FROM chat_history
-     WHERE user_id = $1
-     ORDER BY created_at ASC
-     LIMIT $2`,
-    [userId, Math.max(1, Math.min(limit, 200))]
-  );
+  await migrateOrphanChatMessages(db, userId);
+
+  const cleanLimit = Math.max(1, Math.min(limit, 200));
+  const cleanThreadId = threadId?.trim() || null;
+
+  if (cleanThreadId) {
+    const owns = await db.query<{ id: string }>(
+      `SELECT id FROM chat_threads WHERE id = $1 AND user_id = $2`,
+      [cleanThreadId, userId]
+    );
+    if (owns.length === 0) {
+      throw new ThreadError(404, 'THREAD_NOT_FOUND', 'Thread not found.');
+    }
+  }
+
+  const rows = cleanThreadId
+    ? await db.query<{
+        id: string;
+        thread_id: string | null;
+        role: 'user' | 'assistant';
+        content: string;
+        traces_json: string;
+        created_at: string;
+      }>(
+        `SELECT id, thread_id, role, content, traces_json, created_at
+         FROM chat_history
+         WHERE user_id = $1 AND thread_id = $2
+         ORDER BY created_at ASC
+         LIMIT $3`,
+        [userId, cleanThreadId, cleanLimit]
+      )
+    : await db.query<{
+        id: string;
+        thread_id: string | null;
+        role: 'user' | 'assistant';
+        content: string;
+        traces_json: string;
+        created_at: string;
+      }>(
+        `SELECT id, thread_id, role, content, traces_json, created_at
+         FROM chat_history
+         WHERE user_id = $1
+         ORDER BY created_at ASC
+         LIMIT $2`,
+        [userId, cleanLimit]
+      );
 
   return rows.map((row) => {
     let traces: ToolTraceEvent[] = [];
@@ -163,6 +434,7 @@ export async function getChatHistory(
     }
     return {
       id: row.id,
+      threadId: row.thread_id,
       role: row.role,
       content: row.content,
       traces,
@@ -171,23 +443,52 @@ export async function getChatHistory(
   });
 }
 
-export async function clearChatHistory(db: DbClient, userId: string): Promise<void> {
+export async function clearChatHistory(
+  db: DbClient,
+  userId: string,
+  threadId?: string | null
+): Promise<void> {
+  const cleanThreadId = threadId?.trim() || null;
+  if (cleanThreadId) {
+    await db.execute('DELETE FROM chat_history WHERE user_id = $1 AND thread_id = $2', [
+      userId,
+      cleanThreadId
+    ]);
+    return;
+  }
   await db.execute('DELETE FROM chat_history WHERE user_id = $1', [userId]);
 }
 
 async function appendChatMessage(
   db: DbClient,
   userId: string,
+  threadId: string,
   role: 'user' | 'assistant',
   content: string,
   traces: ToolTraceEvent[] = []
 ): Promise<void> {
   const id = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const now = new Date().toISOString();
   await db.execute(
-    `INSERT INTO chat_history (id, user_id, role, content, traces_json, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [id, userId, role, content, JSON.stringify(traces), new Date().toISOString()]
+    `INSERT INTO chat_history (id, user_id, thread_id, role, content, traces_json, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, userId, threadId, role, content, JSON.stringify(traces), now]
   );
+
+  if (role === 'user') {
+    await db.execute(
+      `UPDATE chat_threads
+       SET title = CASE WHEN title = $1 THEN $2 ELSE title END,
+           updated_at = $3
+       WHERE id = $4 AND user_id = $5`,
+      [DEFAULT_THREAD_TITLE, deriveThreadTitle(content), now, threadId, userId]
+    );
+  } else {
+    await db.execute(
+      `UPDATE chat_threads SET updated_at = $1 WHERE id = $2 AND user_id = $3`,
+      [now, threadId, userId]
+    );
+  }
 }
 
 async function buildPreferenceMemory(db: DbClient, userId: string): Promise<string> {
@@ -338,6 +639,7 @@ export async function runGenieAgent(params: {
   bearerToken: string;
   mcpUrl: string;
   message: string;
+  threadId?: string | null;
   callbacks?: AgentCallbacks;
   persistHistory?: boolean;
 }): Promise<AgentRunResult> {
@@ -347,9 +649,15 @@ export async function runGenieAgent(params: {
   }
 
   const persist = params.persistHistory !== false;
-  const history = persist ? await getChatHistory(params.db, params.user.id, 12) : [];
-  if (persist) {
-    await appendChatMessage(params.db, params.user.id, 'user', params.message);
+  const activeThreadId = persist
+    ? await resolveOrCreateThreadId(params.db, params.user.id, params.threadId)
+    : null;
+  const history =
+    persist && activeThreadId
+      ? await getChatHistory(params.db, params.user.id, 12, activeThreadId)
+      : [];
+  if (persist && activeThreadId) {
+    await appendChatMessage(params.db, params.user.id, activeThreadId, 'user', params.message);
   }
 
   const transport = new StreamableHTTPClientTransport(new URL(params.mcpUrl), {
@@ -526,8 +834,15 @@ export async function runGenieAgent(params: {
       params.callbacks?.onDelta?.(finalReply);
     }
 
-    if (persist) {
-      await appendChatMessage(params.db, params.user.id, 'assistant', finalReply, traces);
+    if (persist && activeThreadId) {
+      await appendChatMessage(
+        params.db,
+        params.user.id,
+        activeThreadId,
+        'assistant',
+        finalReply,
+        traces
+      );
     }
 
     const lowerReply = finalReply.toLowerCase();
@@ -542,6 +857,7 @@ export async function runGenieAgent(params: {
 
     return {
       reply: finalReply,
+      threadId: activeThreadId,
       traces,
       suggestedDishes,
       model: llm.model,

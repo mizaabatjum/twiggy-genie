@@ -259,14 +259,27 @@ export async function initSchema(db: DbClient): Promise<void> {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS chat_threads (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS chat_history (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      thread_id TEXT REFERENCES chat_threads(id) ON DELETE CASCADE,
       role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
       content TEXT NOT NULL,
       traces_json TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL
     );
+
+    ALTER TABLE chat_history
+      ADD COLUMN IF NOT EXISTS thread_id TEXT REFERENCES chat_threads(id) ON DELETE CASCADE;
 
     CREATE TABLE IF NOT EXISTS group_orders (
       id TEXT PRIMARY KEY,
@@ -294,7 +307,9 @@ export async function initSchema(db: DbClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
     CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants(city);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_threads_user ON chat_threads(user_id, status, updated_at);
     CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_history(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_history(thread_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_orders_invite ON group_orders(invite_code);
   `);
 }

@@ -34,8 +34,18 @@ interface SuggestedDish {
   etaMinutes: number;
 }
 
+interface ChatThread {
+  id: string;
+  title: string;
+  status: 'active' | 'archived';
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface ChatMessage {
   id: string;
+  threadId?: string | null;
   role: 'user' | 'assistant';
   content: string;
   traces: ToolTrace[];
@@ -537,6 +547,14 @@ export default function App() {
   const [accountBusy, setAccountBusy] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
+  const [threadsTab, setThreadsTab] = useState<'active' | 'archived'>('active');
+  const [threadsError, setThreadsError] = useState('');
+  const [threadsBusy, setThreadsBusy] = useState(false);
+  const threadsMenuRef = useRef<HTMLDivElement>(null);
+
   const speechWin: SpeechRecognitionWindow = window;
   const supportsVoiceInput = Boolean(
     speechWin.SpeechRecognition || speechWin.webkitSpeechRecognition
@@ -583,6 +601,35 @@ export default function App() {
     }
   };
 
+  const refreshThreads = async (t = token): Promise<ChatThread[]> => {
+    if (!t) return [];
+    try {
+      const res = await fetch('/api/chat/threads', { headers: authHeaders(t) });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { threads?: ChatThread[] };
+      const list = Array.isArray(data.threads) ? data.threads : [];
+      setThreads(list);
+      return list;
+    } catch {
+      return [];
+    }
+  };
+
+  const loadThreadMessages = async (threadId: string, t = token) => {
+    if (!t) return;
+    try {
+      const res = await fetch(`/api/chat/history?threadId=${encodeURIComponent(threadId)}`, {
+        headers: authHeaders(t)
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { messages?: ChatMessage[] };
+      setMessages(data.messages ?? []);
+      setOpenPickerMsgId(null);
+    } catch {
+      // Keep current messages on transient network error
+    }
+  };
+
   const loadWorkspace = async (t: string) => {
     try {
       const pRes = await fetch('/api/profile', { headers: authHeaders(t) });
@@ -592,10 +639,10 @@ export default function App() {
         setUser(null);
         return;
       }
-      const [cRes, oRes, hRes, ctxRes, gRes] = await Promise.all([
+      const [cRes, oRes, tRes, ctxRes, gRes] = await Promise.all([
         fetch('/api/cart', { headers: authHeaders(t) }),
         fetch('/api/orders', { headers: authHeaders(t) }),
-        fetch('/api/chat/history', { headers: authHeaders(t) }),
+        fetch('/api/chat/threads', { headers: authHeaders(t) }),
         fetch('/api/suggestions/context', { headers: authHeaders(t) }),
         fetch('/api/group-orders', { headers: authHeaders(t) })
       ]);
@@ -609,9 +656,18 @@ export default function App() {
         const oData = (await oRes.json()) as { orders?: OrderRecord[] };
         setOrders(oData.orders ?? []);
       }
-      if (hRes.ok) {
-        const hData = (await hRes.json()) as { messages?: ChatMessage[] };
-        setMessages(hData.messages ?? []);
+      if (tRes.ok) {
+        const tData = (await tRes.json()) as { threads?: ChatThread[] };
+        const list = Array.isArray(tData.threads) ? tData.threads : [];
+        setThreads(list);
+        const preferred = list.find((item) => item.status === 'active') ?? null;
+        if (preferred) {
+          setActiveThreadId(preferred.id);
+          await loadThreadMessages(preferred.id, t);
+        } else {
+          setActiveThreadId(null);
+          setMessages([]);
+        }
       }
       if (ctxRes.ok) {
         setContextCue((await ctxRes.json()) as SuggestionContextView);
@@ -658,7 +714,8 @@ export default function App() {
       !accountMenuOpen &&
       !accountModalOpen &&
       !preferencesModalOpen &&
-      !groupOrderModalOpen
+      !groupOrderModalOpen &&
+      !threadsMenuOpen
     ) {
       return;
     }
@@ -669,22 +726,33 @@ export default function App() {
         setAccountModalOpen(false);
         setPreferencesModalOpen(false);
         setGroupOrderModalOpen(false);
+        setThreadsMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPickerMsgId, accountMenuOpen, accountModalOpen, preferencesModalOpen, groupOrderModalOpen]);
+  }, [
+    openPickerMsgId,
+    accountMenuOpen,
+    accountModalOpen,
+    preferencesModalOpen,
+    groupOrderModalOpen,
+    threadsMenuOpen
+  ]);
 
   useEffect(() => {
-    if (!accountMenuOpen) return;
+    if (!accountMenuOpen && !threadsMenuOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
         setAccountMenuOpen(false);
       }
+      if (threadsMenuRef.current && !threadsMenuRef.current.contains(e.target as Node)) {
+        setThreadsMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onClickOutside);
     return () => window.removeEventListener('mousedown', onClickOutside);
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, threadsMenuOpen]);
 
   const activeOrderId = orders.find(
     (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
@@ -839,6 +907,10 @@ export default function App() {
       setToken(null);
       setUser(null);
       setMessages([]);
+      setThreads([]);
+      setActiveThreadId(null);
+      setThreadsMenuOpen(false);
+      setThreadsError('');
       setCart(null);
       setOrders([]);
       setGroupOrders([]);
@@ -861,6 +933,8 @@ export default function App() {
     setPreferencesModalOpen(false);
     setGroupOrderModalOpen(false);
     setGroupOrderError('');
+    setThreadsMenuOpen(false);
+    setThreadsError('');
     exitVoiceMode();
     if (token) {
       await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }).catch(
@@ -871,6 +945,8 @@ export default function App() {
     setToken(null);
     setUser(null);
     setMessages([]);
+    setThreads([]);
+    setActiveThreadId(null);
     setCart(null);
     setOrders([]);
     setGroupOrders([]);
@@ -878,6 +954,108 @@ export default function App() {
     setOpenPickerMsgId(null);
     setSideError('');
     setProfileError('');
+  };
+
+  const handleCreateThread = async () => {
+    if (threadsBusy || streaming) return;
+    setThreadsError('');
+    setThreadsBusy(true);
+    try {
+      const res = await fetch('/api/chat/threads', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({})
+      });
+      const data = (await res.json()) as { thread?: ChatThread; error?: string };
+      if (!res.ok || !data.thread) {
+        setThreadsError(data.error || 'Could not create thread.');
+        return;
+      }
+      setThreads((prev) => [data.thread!, ...prev]);
+      setActiveThreadId(data.thread.id);
+      setMessages([]);
+      setOpenPickerMsgId(null);
+      setThreadsTab('active');
+      setThreadsMenuOpen(false);
+    } catch {
+      setThreadsError('Network error while creating thread.');
+    } finally {
+      setThreadsBusy(false);
+    }
+  };
+
+  const handleSelectThread = async (thread: ChatThread) => {
+    if (streaming) return;
+    setThreadsError('');
+    setActiveThreadId(thread.id);
+    setThreadsMenuOpen(false);
+    await loadThreadMessages(thread.id);
+  };
+
+  const handleToggleArchiveThread = async (thread: ChatThread) => {
+    if (threadsBusy) return;
+    const nextStatus = thread.status === 'archived' ? 'active' : 'archived';
+    setThreadsError('');
+    setThreadsBusy(true);
+    try {
+      const res = await fetch(`/api/chat/threads/${encodeURIComponent(thread.id)}`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({ status: nextStatus })
+      });
+      const data = (await res.json()) as { thread?: ChatThread; error?: string };
+      if (!res.ok || !data.thread) {
+        setThreadsError(data.error || 'Could not update thread.');
+        return;
+      }
+      const nextList = threads.map((item) => (item.id === thread.id ? data.thread! : item));
+      setThreads(nextList);
+      if (nextStatus === 'archived' && activeThreadId === thread.id) {
+        const fallback = nextList.find((item) => item.status === 'active') ?? null;
+        setActiveThreadId(fallback?.id ?? null);
+        if (fallback) {
+          await loadThreadMessages(fallback.id);
+        } else {
+          setMessages([]);
+        }
+      }
+    } catch {
+      setThreadsError('Network error while updating thread.');
+    } finally {
+      setThreadsBusy(false);
+    }
+  };
+
+  const handleDeleteThread = async (thread: ChatThread) => {
+    if (threadsBusy) return;
+    setThreadsError('');
+    setThreadsBusy(true);
+    try {
+      const res = await fetch(`/api/chat/threads/${encodeURIComponent(thread.id)}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setThreadsError(data.error || 'Could not delete thread.');
+        return;
+      }
+      const nextList = threads.filter((item) => item.id !== thread.id);
+      setThreads(nextList);
+      if (activeThreadId === thread.id) {
+        const fallback = nextList.find((item) => item.status === 'active') ?? null;
+        setActiveThreadId(fallback?.id ?? null);
+        if (fallback) {
+          await loadThreadMessages(fallback.id);
+        } else {
+          setMessages([]);
+        }
+      }
+    } catch {
+      setThreadsError('Network error while deleting thread.');
+    } finally {
+      setThreadsBusy(false);
+    }
   };
 
   const sendMessage = async (text: string) => {
@@ -915,7 +1093,7 @@ export default function App() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ message: trimmed, threadId: activeThreadId }),
         signal: controller.signal
       });
 
@@ -966,11 +1144,16 @@ export default function App() {
             setMessages((prev) =>
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
             );
-          } else if (eventName === 'done' && isSuggestedDishArray(payload.suggestedDishes)) {
-            const suggested = payload.suggestedDishes;
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, suggestedDishes: suggested } : m))
-            );
+          } else if (eventName === 'done') {
+            if (typeof payload.threadId === 'string' && payload.threadId.trim()) {
+              setActiveThreadId(payload.threadId);
+            }
+            if (isSuggestedDishArray(payload.suggestedDishes)) {
+              const suggested = payload.suggestedDishes;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, suggestedDishes: suggested } : m))
+              );
+            }
           } else if (eventName === 'error') {
             const msg = formatErrorCopy(String(payload.message ?? 'Agent error.'));
             setMessages((prev) =>
@@ -979,7 +1162,7 @@ export default function App() {
           }
         }
       }
-      await refreshCartAndOrders();
+      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch (err) {
       const aborted = err instanceof DOMException && err.name === 'AbortError';
       if (!receivedPartial) {
@@ -1202,7 +1385,7 @@ export default function App() {
       }
       setPreview(null);
       setHighBudgetConfirmed(false);
-      await refreshCartAndOrders();
+      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch {
       setSideError('Network error while placing order.');
     }
@@ -1220,7 +1403,7 @@ export default function App() {
         setSideError(data.error || 'Could not cancel order.');
         return;
       }
-      await refreshCartAndOrders();
+      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch {
       setSideError('Network error while cancelling order.');
     }
@@ -1371,7 +1554,7 @@ export default function App() {
         setGroupOrderError(data.error || 'Could not start group order.');
         return;
       }
-      await refreshCartAndOrders();
+      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch {
       setGroupOrderError('Network error while starting group order.');
     }
@@ -1412,7 +1595,7 @@ export default function App() {
         setGroupOrderError(data.error || 'Could not close group order.');
         return;
       }
-      await refreshCartAndOrders();
+      await Promise.all([refreshCartAndOrders(), refreshThreads()]);
     } catch {
       setGroupOrderError('Network error while closing group order.');
     }
@@ -1584,12 +1767,203 @@ export default function App() {
   return (
     <div className="h-dvh overflow-hidden flex flex-col bg-[#050507] text-zinc-100">
       <header className="relative shrink-0 h-14 bg-transparent px-4 sm:px-6 flex items-center justify-between gap-3 z-20">
-        <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none">
-          <span className="text-zinc-100">twiggy</span>
-          <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
-            genie
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-lg font-extrabold tracking-tighter whitespace-nowrap select-none shrink-0">
+            <span className="text-zinc-100">twiggy</span>
+            <span className="bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent ml-1">
+              genie
+            </span>
           </span>
-        </span>
+
+          <div ref={threadsMenuRef} className="relative min-w-0">
+            <button
+              type="button"
+              aria-expanded={threadsMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                setThreadsError('');
+                setThreadsMenuOpen((v) => !v);
+              }}
+              className="h-8 pl-2.5 pr-2 rounded-full border border-zinc-800/90 bg-[#0d0d14] hover:border-zinc-700 hover:bg-[#141419] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors cursor-pointer max-w-[160px] sm:max-w-[220px]"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 text-zinc-400 shrink-0"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span className="truncate">
+                {threads.find((t) => t.id === activeThreadId)?.title || 'Threads'}
+              </span>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`h-3 w-3 text-zinc-500 shrink-0 transition-transform ${
+                  threadsMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+
+            {threadsMenuOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 mt-2 w-[min(320px,90vw)] rounded-2xl border border-zinc-800/90 bg-[#0d0d13] shadow-2xl shadow-black/70 p-2 z-50 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex rounded-lg bg-[#07070b] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setThreadsTab('active')}
+                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        threadsTab === 'active'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      Active ({threads.filter((t) => t.status === 'active').length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setThreadsTab('archived')}
+                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        threadsTab === 'archived'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      Archived ({threads.filter((t) => t.status === 'archived').length})
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={threadsBusy || streaming}
+                    onClick={() => void handleCreateThread()}
+                    className="h-7 px-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  >
+                    + New
+                  </button>
+                </div>
+
+                {threadsError && (
+                  <div className="rounded-xl border border-red-500/30 bg-red-950/25 px-3 py-2 text-[11px] text-red-200">
+                    {threadsError}
+                  </div>
+                )}
+
+                {(() => {
+                  const visibleThreads = threads.filter((t) => t.status === threadsTab);
+                  if (visibleThreads.length === 0) {
+                    return (
+                      <div className="px-3 py-5 text-center text-xs text-zinc-500">
+                        {threadsTab === 'active'
+                          ? 'No active threads yet.'
+                          : 'No archived threads.'}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="max-h-72 overflow-y-auto space-y-1">
+                      {visibleThreads.map((t) => {
+                        const isActive = t.id === activeThreadId;
+                        return (
+                          <div
+                            key={t.id}
+                            className={`group rounded-xl px-2.5 py-2 flex items-center gap-2 transition-colors ${
+                              isActive
+                                ? 'bg-zinc-800/80 text-zinc-50'
+                                : 'bg-[#07070b] hover:bg-zinc-900 text-zinc-300'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectThread(t)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <div className="text-xs font-medium truncate">{t.title}</div>
+                              <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5">
+                                {t.messageCount}{' '}
+                                {t.messageCount === 1 ? 'message' : 'messages'}
+                              </div>
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={threadsBusy}
+                                onClick={() => void handleToggleArchiveThread(t)}
+                                aria-label={
+                                  t.status === 'archived'
+                                    ? `Unarchive ${t.title}`
+                                    : `Archive ${t.title}`
+                                }
+                                title={t.status === 'archived' ? 'Unarchive' : 'Archive'}
+                                className="h-7 w-7 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700/70 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                >
+                                  <rect width="20" height="5" x="2" y="3" rx="1" />
+                                  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                                  <path d="M10 12h4" />
+                                </svg>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={threadsBusy}
+                                onClick={() => void handleDeleteThread(t)}
+                                aria-label={`Delete ${t.title}`}
+                                title="Delete"
+                                className="h-7 w-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M3 6h18" />
+                                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        </div>
 
         <div className="flex items-center gap-2">
           <button
