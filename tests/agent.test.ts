@@ -12,6 +12,14 @@ import {
   runGenieAgent
 } from '../src/agent/loop.js';
 
+function isGeminiHost(urlStr: string): boolean {
+  try {
+    return new URL(urlStr).hostname === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
 describe('ISSUE-006 Genie agent routes and chat isolation', () => {
   let db: DbClient;
   let server: http.Server;
@@ -335,7 +343,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
 
       globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (!urlStr.includes('generativelanguage.googleapis.com')) {
+        if (!isGeminiHost(urlStr)) {
           return originalFetch(input, init);
         }
         const body = JSON.parse(String(init?.body ?? '{}')) as { tool_choice?: string };
@@ -435,7 +443,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (!urlStr.includes('generativelanguage.googleapis.com')) {
+      if (!isGeminiHost(urlStr)) {
         return originalFetch(input, init);
       }
       step += 1;
@@ -518,7 +526,7 @@ describe('ISSUE-006 Genie agent routes and chat isolation', () => {
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (!urlStr.includes('generativelanguage.googleapis.com')) {
+      if (!isGeminiHost(urlStr)) {
         return originalFetch(input, init);
       }
       const sseBody = 'data: {"error":{"message":"Quota exceeded mid-stream"}}\n\ndata: [DONE]\n\n';
