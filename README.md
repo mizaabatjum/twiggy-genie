@@ -68,7 +68,7 @@ npm start              # serves API, /mcp, and web UI on http://0.0.0.0:3000
 * `npm run eval -- --count=25` — runs `evals/run.ts` against `data/intents.json` (requires `GEMINI_API_KEY`).
 
 ## Production Status & Deployment (Cloud Run + Neon)
-* **Live revision:** `twiggy-genie-00005-rjh` on Google Cloud Run (`asia-south1`, non-root 3-stage `Dockerfile`, `PORT=8080`, `TRUST_PROXY=1`) backed by Neon PostgreSQL (`-pooler` URL).
+* **Live deployment:** auto-deployed from `main` to Google Cloud Run (`asia-south1`, non-root 3-stage `Dockerfile`, `PORT=8080`, `TRUST_PROXY=1`) backed by Neon PostgreSQL (`-pooler` URL).
 * **Verified live:** `GET /api/health` (`200`, `120` restaurants / `3,000` dishes), `POST /api/eval/token` (`200`), unauth `POST /mcp` (`401`), `?token=` SSE (`401`), and `7/7` end-to-end production browser checks (signup, live Gemini streaming, `cfm_...` preview + `₹40` delivery, order placement, SSE `PLACED → ACCEPTED`, and guardrail refusal) with `0` console or 4xx/5xx errors.
 * **Known limits at scale:** In-memory rate limiter is per container instance; multi-instance Neon lock contention under heavy load is untested.
 * **Deploy command:** Secrets stored in Google Cloud Secret Manager (`twiggy-db-url`, `twiggy-gemini-api-key`) and mounted as `DATABASE_URL` and `GEMINI_API_KEY`; startup uses `pg_advisory_xact_lock` to seed idempotently on an empty DB.
