@@ -15,6 +15,7 @@ operating docs/
 codebook/
 WALKTHROUGH.md
 AGENTS.md
+PROBLEM.md
 
 # Cloud / secret safety net
 *.pem
